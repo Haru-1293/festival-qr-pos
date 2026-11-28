@@ -123,18 +123,34 @@ export interface ReceptionSummary {
   closingMode: ClosingMode;
   canCloseSelf: boolean;
   yenPerUnit: number;
+  /** いま使っている受付の場所(複数あるのに未選択なら null。このとき totals/recent は空) */
+  place: ReceptionPlaceDto | null;
+  /** 選べる受付の場所(1つだけなら選択画面は出さない) */
+  places: ReceptionPlaceDto[];
+}
+
+/** 受付の場所(全体管理者が登録する。現金の記録・締めはこの単位) */
+export interface ReceptionPlaceDto {
+  id: string;
+  name: string;
+  sortOrder: number;
+  status: "ACTIVE" | "ARCHIVED";
 }
 
 export interface AdminCashSummary {
   total: CashTotals;
-  users: { userId: string; nickname: string; totals: CashTotals }[];
+  /** 場所ごとの未締めの現金 */
+  places: { placeId: string; name: string; totals: CashTotals }[];
   closingMode: ClosingMode;
 }
 
 export interface ClosingDto {
   id: string;
   scopeKind: "DAY" | "SHIFT" | "MANUAL";
+  /** 旧: 担当者ごとに締めた記録 */
   scopeUserNickname: string | null;
+  /** 場所ごとに締めた記録 */
+  scopePlaceName: string | null;
   periodStart: number;
   periodEnd: number;
   expectedAmount: number;
@@ -232,7 +248,12 @@ export type CatalogResponse =
 export type SetUnavailableReason = "STOPPED" | "MANUAL" | "NO_OPTIONS";
 
 export interface SetItemDto {
+  /** 選択肢の識別子。商品ならその商品ID、空項目なら項目ID(カートの選択・送信ではこの値を使う) */
   productId: string;
+  /** 空項目(商品ではない選択肢。「ドリンクなし」など値引きのためのもの) */
+  blank: boolean;
+  /** 空項目の画像 */
+  imageUrl: string | null;
   name: string;
   /** この選択肢を選んだときの追加料金(1セットあたり) */
   surcharge: number;
@@ -285,9 +306,13 @@ export interface SetInput {
     required: boolean;
     pickCount: number;
     allowDuplicate: boolean;
-    items: { productId: string; surcharge: number }[];
+    items: SetItemInput[];
   }[];
 }
+/** 商品の項目(追加料金は0以上)か、空項目(名前・値引き額・画像。値引き額は0以上で入力し、空欄は0) */
+export type SetItemInput =
+  | { productId: string; surcharge: number }
+  | { blank: true; id?: string; name: string; discount: number; imageKey?: string | null };
 
 // ---------- 決済(店舗のレジ) ----------
 /** 単品は productId、セットは setId と picks(内訳セグメントID → 選んだ商品ID。複数選択は並べる) */
@@ -783,6 +808,15 @@ export interface PublicMenuItem {
   imageUrl: string | null;
   soldOut: boolean;
   kind: "PRODUCT" | "SET";
+  /** セットの内訳(お客さん向けの表示用) */
+  segments?: PublicMenuSegment[];
+}
+
+export interface PublicMenuSegment {
+  name: string;
+  required: boolean;
+  pickCount: number;
+  items: { name: string; imageUrl: string | null; surcharge: number; blank: boolean; soldOut: boolean }[];
 }
 
 export interface TimeSeriesPoint {

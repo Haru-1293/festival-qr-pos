@@ -2,7 +2,18 @@ import * as React from "react";
 import * as TabsPrimitive from "@radix-ui/react-tabs";
 import { cn } from "@/lib/utils";
 
-export const Tabs = TabsPrimitive.Root;
+/** タブを切り替えたら、そのタブの先頭(ページの一番上)へ移る */
+export const Tabs = React.forwardRef<React.ElementRef<typeof TabsPrimitive.Root>, React.ComponentPropsWithoutRef<typeof TabsPrimitive.Root>>(({ onValueChange, ...props }, ref) => (
+  <TabsPrimitive.Root
+    ref={ref}
+    onValueChange={(v) => {
+      onValueChange?.(v);
+      window.scrollTo({ top: 0 });
+    }}
+    {...props}
+  />
+));
+Tabs.displayName = "Tabs";
 
 /** 横にスクロールできるタブ列(LINE 風の丸いセグメント) */
 export const TabsList = React.forwardRef<React.ElementRef<typeof TabsPrimitive.List>, React.ComponentPropsWithoutRef<typeof TabsPrimitive.List>>(

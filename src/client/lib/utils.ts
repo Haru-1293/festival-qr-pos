@@ -5,6 +5,9 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+/** 円の表示(原価・粗利など、現金の円で扱う金額) */
+export const yenText = (n: number) => `${Math.round(n).toLocaleString("ja-JP")}円`;
+
 export function formatDateTime(ms: number): string {
   return new Date(ms).toLocaleString("ja-JP", {
     timeZone: "Asia/Tokyo",

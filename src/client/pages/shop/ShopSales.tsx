@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { api, errorMessage } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { yenText } from "@/lib/utils";
 
 const TimeSeriesChart = lazy(() => import("@/components/SalesCharts").then((m) => ({ default: m.TimeSeriesChart })));
 const ProductChart = lazy(() => import("@/components/SalesCharts").then((m) => ({ default: m.ProductChart })));
@@ -71,7 +72,7 @@ export function ShopSales({ shopId, period: fixedPeriod, hideSummary }: { shopId
                 </p>
                 <p className="text-xs text-muted-foreground">
                   {r.quantity}個{r.discount > 0 ? ` ・ 割引 ${money(r.discount)}` : ""}
-                  {r.cost !== null && r.cost !== undefined && r.costSales !== null && r.costSales !== undefined && ` ・ 粗利 ${money(r.costSales - r.cost)}`}
+                  {r.cost !== null && r.cost !== undefined && r.costSales !== null && r.costSales !== undefined && ` ・ 粗利 ${yenText(r.costSales - r.cost)}`}
                 </p>
               </div>
               <p className="shrink-0 font-bold">{money(r.paid)}</p>

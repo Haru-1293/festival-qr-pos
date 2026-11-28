@@ -12,10 +12,33 @@ export class ApiRequestError extends Error {
   }
 }
 
+const PLACE_KEY = "reception.placeId";
+/** 受付端末が選んだ場所(この端末のブラウザにだけ覚える。アカウントには紐づけない) */
+export const getReceptionPlace = (): string | null => {
+  try {
+    return localStorage.getItem(PLACE_KEY);
+  } catch {
+    return null;
+  }
+};
+export const setReceptionPlace = (id: string | null) => {
+  try {
+    if (id) localStorage.setItem(PLACE_KEY, id);
+    else localStorage.removeItem(PLACE_KEY);
+  } catch {
+    /* 覚えられなくても動く */
+  }
+};
+
 interface Options {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   headers?: Record<string, string>;
+}
+
+function placeHeader(): Record<string, string> {
+  const id = getReceptionPlace();
+  return id ? { "x-reception-place": id } : {};
 }
 
 /** /api への薄いラッパー。エラーはサーバーの統一形式を ApiRequestError にして投げる */
@@ -27,6 +50,7 @@ export async function api<T>(path: string, opts: Options = {}): Promise<T> {
       credentials: "same-origin",
       headers: {
         ...(opts.body === undefined ? {} : { "content-type": opts.body instanceof Blob ? opts.body.type : "application/json" }),
+        ...(path.startsWith("/reception") || path.startsWith("/cash") ? placeHeader() : {}),
         ...opts.headers,
       },
       body: opts.body === undefined ? undefined : opts.body instanceof Blob ? opts.body : JSON.stringify(opts.body),

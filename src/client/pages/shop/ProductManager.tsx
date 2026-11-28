@@ -14,7 +14,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction } from "@/lib/useAction";
-import { cn } from "@/lib/utils";
+import { cn, yenText } from "@/lib/utils";
 import { useConfirm, useNotify, usePrompt } from "@/lib/confirm";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -72,7 +72,8 @@ export function ProductManager({ shopId }: { shopId: string }) {
   const confirm = useConfirm();
   const prompt = usePrompt();
   const notify = useNotify();
-  const { money } = useAuth();
+  const { money, settings } = useAuth();
+  const rate = settings.currency.yenPerUnit;
   const [products, setProducts] = useState<ProductDto[]>([]);
   const [tags, setTags] = useState<TagDto[]>([]);
   const [cut, setCut] = useState<PriceCutDto | null>(null);
@@ -236,8 +237,11 @@ export function ProductManager({ shopId }: { shopId: string }) {
                   className="h-12 text-lg font-bold"
                 />
               </Field>
-              <Field label="原価(任意)" hint="入力すると売上の画面に粗利が出ます。空欄の商品は粗利の計算に含めません">
-                <Input inputMode="numeric" value={draft.cost} onChange={(e) => setDraft({ ...draft, cost: digits(e.target.value) })} />
+              <Field label="原価(円・任意)" hint="仕入れにかかった現金の額(円)を入力します。入力すると売上の画面に粗利が出ます。空欄の商品は粗利の計算に含めません">
+                <div className="flex items-center gap-2">
+                  <Input inputMode="numeric" value={draft.cost} onChange={(e) => setDraft({ ...draft, cost: digits(e.target.value) })} aria-label="原価(円)" />
+                  <span className="shrink-0 text-sm font-semibold">円</span>
+                </div>
               </Field>
               <Field label="画像(任意)" hint="メニューに表示されます。大きい画像は自動で縮小されます">
                 <MenuImagePicker value={draft.image} onChange={(image) => setDraft({ ...draft, image })} />
@@ -364,8 +368,8 @@ export function ProductManager({ shopId }: { shopId: string }) {
                 <PriceView p={p} />
                 {p.cost !== null && p.cost !== undefined && (
                   <p className="text-xs text-muted-foreground">
-                    原価 {money(p.cost)}
-                    {p.price !== null && p.price > 0 && ` ・ 粗利 ${money(p.price - p.cost)}(${Math.round(((p.price - p.cost) / p.price) * 100)}%)`}
+                    原価 {yenText(p.cost)}
+                    {p.price !== null && p.price > 0 && ` ・ 粗利 ${yenText(p.price * rate - p.cost)}(${Math.round(((p.price * rate - p.cost) / (p.price * rate)) * 100)}%)`}
                   </p>
                 )}
               </div>

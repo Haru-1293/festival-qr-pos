@@ -10,39 +10,39 @@ export function finalizeTotals(t: CashTotals): CashTotals {
 }
 
 interface TotalsRow {
-  reception_user_id: string;
+  place_id: string;
   kind: CashEventKind;
   s: number;
   n: number;
 }
 
-/** 未締めの現金イベントの集計。userId を省略すると全受付担当者分を、担当者ごとに返す */
+/** 未締めの現金イベントの集計。placeId を省略すると全受付分を、場所ごとに返す */
 export async function loadOpenTotals(
   db: D1Database,
-  userId?: string,
-): Promise<{ total: CashTotals; byUser: Map<string, CashTotals> }> {
+  placeId?: string,
+): Promise<{ total: CashTotals; byPlace: Map<string, CashTotals> }> {
   const { results } = await db
     .prepare(
-      `SELECT reception_user_id, kind, COALESCE(SUM(amount), 0) AS s, COUNT(*) AS n
+      `SELECT place_id, kind, COALESCE(SUM(amount), 0) AS s, COUNT(*) AS n
          FROM cash_events
-        WHERE closing_id IS NULL ${userId ? "AND reception_user_id = ?" : ""}
-        GROUP BY reception_user_id, kind`,
+        WHERE closing_id IS NULL ${placeId ? "AND place_id = ?" : ""}
+        GROUP BY place_id, kind`,
     )
-    .bind(...(userId ? [userId] : []))
+    .bind(...(placeId ? [placeId] : []))
     .all<TotalsRow>();
   const total = emptyTotals();
-  const byUser = new Map<string, CashTotals>();
+  const byPlace = new Map<string, CashTotals>();
   const key = { CHARGE: "charge", PAYOUT: "payout", DROP: "drop", CORRECTION: "correction" } as const;
   for (const r of results) {
-    const u = byUser.get(r.reception_user_id) ?? emptyTotals();
+    const u = byPlace.get(r.place_id) ?? emptyTotals();
     u[key[r.kind]] += r.s;
     u.eventCount += r.n;
-    byUser.set(r.reception_user_id, u);
+    byPlace.set(r.place_id, u);
     total[key[r.kind]] += r.s;
     total.eventCount += r.n;
   }
-  for (const [k, v] of byUser) byUser.set(k, finalizeTotals(v));
-  return { total: finalizeTotals(total), byUser };
+  for (const [k, v] of byPlace) byPlace.set(k, finalizeTotals(v));
+  return { total: finalizeTotals(total), byPlace };
 }
 
 interface EventRow {
@@ -58,8 +58,8 @@ interface EventRow {
   effective_cash: number | null;
 }
 
-/** 担当者の直近の現金イベント(訂正の対象を選ぶ画面用) */
-export async function loadRecentEvents(db: D1Database, userId: string, limit = 30): Promise<CashEventDto[]> {
+/** 場所の直近の現金イベント(訂正の対象を選ぶ画面用。担当者が交代しても、その場所の記録が見える) */
+export async function loadRecentEvents(db: D1Database, placeId: string, limit = 30): Promise<CashEventDto[]> {
   const { results } = await db
     .prepare(
       `SELECT e.id, e.kind, e.amount, e.reason, e.created_at, e.closing_id, e.ledger_id,
@@ -74,11 +74,11 @@ export async function loadRecentEvents(db: D1Database, userId: string, limit = 3
          LEFT JOIN wallets w ON w.id = l.wallet_id
          LEFT JOIN users cu ON cu.id = w.owner_user_id
          LEFT JOIN users ru ON ru.id = e.reception_user_id
-        WHERE e.reception_user_id = ?
+        WHERE e.place_id = ?
         ORDER BY e.created_at DESC, e.id DESC
         LIMIT ?`,
     )
-    .bind(userId, limit)
+    .bind(placeId, limit)
     .all<EventRow>();
   return results.map((r) => ({
     id: r.id,

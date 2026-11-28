@@ -26,7 +26,7 @@ import {
   UsersRound,
   Wallet,
 } from "lucide-react";
-import { lazy, Suspense, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { BrowserRouter, Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { ConsoleLayout, Page, type NavItem } from "@/components/layout/ConsoleLayout";
@@ -58,6 +58,7 @@ const CustomerAccount = lazy(() => import("@/pages/my/CustomerHome").then((m) =>
 const CustomerHome = lazy(() => import("@/pages/my/CustomerHome").then((m) => ({ default: m.CustomerHome })));
 const BalanceInquiry = lazy(() => import("@/pages/balance/BalanceInquiry").then((m) => ({ default: m.BalanceInquiry })));
 const PosCatalog = lazy(() => import("@/pages/pos/PosCatalog").then((m) => ({ default: m.PosCatalog })));
+import { PlaceGate } from "@/pages/reception/PlaceGate";
 const CashPanel = lazy(() => import("@/pages/reception/CashPanel").then((m) => ({ default: m.CashPanel })));
 const ChargePanel = lazy(() => import("@/pages/reception/ChargePanel").then((m) => ({ default: m.ChargePanel })));
 const OrderCancel = lazy(() => import("@/pages/shop/OrderCancel").then((m) => ({ default: m.OrderCancel })));
@@ -159,13 +160,24 @@ function ReceptionPages() {
           </NavLink>
         ))}
       </nav>
+      <PlaceGate>
       <div className={onCash || onBalance ? "hidden" : ""}>
         <ChargePanel onChanged={() => setRefreshKey((k) => k + 1)} />
       </div>
       {onBalance && <BalanceInquiry />}
       {onCash && <CashPanel refreshKey={refreshKey} onChanged={() => setRefreshKey((k) => k + 1)} />}
+      </PlaceGate>
     </Page>
   );
+}
+
+/** 画面(タブ)を切り替えたら、先頭へ移る */
+function ScrollToTop() {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [pathname]);
+  return null;
 }
 
 export default function App() {
@@ -173,6 +185,7 @@ export default function App() {
     <AuthProvider>
       <ConfirmProvider>
         <BrowserRouter>
+          <ScrollToTop />
           <OfflineBanner />
           <Suspense fallback={<div className="p-8 text-center text-sm text-muted-foreground">読み込み中…</div>}>
             <Routes>

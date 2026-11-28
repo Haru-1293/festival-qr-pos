@@ -62,14 +62,19 @@ export async function assertMenuImage(env: Env, key: string | null | undefined) 
 }
 
 /** どの商品・セットからも使われなくなった画像を消す(失敗しても本体の保存には影響させない) */
+/** エッジのキャッシュのキー(どのドメインから読まれても同じキーにする) */
+export const menuImageCacheKey = (key: string) => `https://menu-image.invalid/${key}`;
+
 export async function dropMenuImageIfUnused(env: Env, key: string | null | undefined) {
   if (!key) return;
   try {
     const n =
-      ((await env.DB.prepare("SELECT (SELECT COUNT(*) FROM products WHERE image_key = ?1) + (SELECT COUNT(*) FROM sets WHERE image_key = ?1) AS n").bind(key).first<{ n: number }>())?.n ?? 0);
+      ((await env.DB.prepare("SELECT (SELECT COUNT(*) FROM products WHERE image_key = ?1) + (SELECT COUNT(*) FROM sets WHERE image_key = ?1) + (SELECT COUNT(*) FROM set_segment_items WHERE image_key = ?1) AS n").bind(key).first<{ n: number }>())?.n ?? 0);
     if (n > 0) return;
     if (env.IMAGES) await env.IMAGES.delete(`menu/${key}`);
     await env.DB.prepare("DELETE FROM menu_images WHERE key = ?").bind(key).run();
+    // エッジのキャッシュからも外す(消した画像がしばらく見えてしまわないように)
+    await (globalThis as unknown as { caches?: { default?: Cache } }).caches?.default?.delete(new Request(menuImageCacheKey(key)));
   } catch {
     /* 消せなくても、使われていない画像が残るだけ */
   }

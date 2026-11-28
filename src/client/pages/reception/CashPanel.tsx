@@ -52,7 +52,7 @@ export function CashPanel({ refreshKey, onChanged }: { refreshKey: number; onCha
     <div className="flex flex-col gap-4">
       <Card className="overflow-hidden">
         <div className="bg-secondary px-4 py-4">
-          <p className="text-sm text-secondary-foreground">手元にあるはずの現金(未締め)</p>
+          <p className="text-sm text-secondary-foreground">{summary.place ? `${summary.place.name}にあるはずの現金(未締め)` : "手元にあるはずの現金(未締め)"}</p>
           <p className="text-4xl font-extrabold tracking-tight">{signedYen(t.expected).replace("+", "")}</p>
         </div>
         <CardContent className="grid grid-cols-2 gap-x-4 gap-y-1 pt-3 text-sm">
@@ -159,7 +159,7 @@ function CloseForm({ summary, onDone }: { summary: ReceptionSummary; onDone: () 
       <Card>
         <CardHeader>
           <CardTitle>現金の締め</CardTitle>
-          <CardDescription>現在の設定では、締めは全体管理者が行います。担当を交代するときは、現金を数えて管理者に渡してください。</CardDescription>
+          <CardDescription>現在の設定では、締めは全体管理者が行います。担当を交代するときは、現金を数えて管理者に渡してください(現金は担当者ではなく、受付の場所ごとに集計されます)。</CardDescription>
         </CardHeader>
       </Card>
     );
@@ -189,7 +189,7 @@ function CloseForm({ summary, onDone }: { summary: ReceptionSummary; onDone: () 
     <Card>
       <CardHeader>
         <CardTitle>現金の締め(担当交代)</CardTitle>
-        <CardDescription>手元の現金を数えて入力すると、差異が記録されます(入力は任意)。締めた記録は変更できません。</CardDescription>
+        <CardDescription>この場所の現金を数えて入力すると、差異が記録されます(入力は任意)。担当者ではなく、場所の現金を締めます。締めた記録は変更できません。</CardDescription>
       </CardHeader>
       <CardContent>
         <form onSubmit={submit} className="flex flex-col gap-3">

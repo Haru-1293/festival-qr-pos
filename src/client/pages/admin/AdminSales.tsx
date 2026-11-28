@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { api, errorMessage } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { cn } from "@/lib/utils";
+import { cn, yenText } from "@/lib/utils";
 import { ShopSales } from "../shop/ShopSales";
 
 const TimeSeriesChart = lazy(() => import("@/components/SalesCharts").then((m) => ({ default: m.TimeSeriesChart })));
@@ -65,7 +65,7 @@ export function AdminSales() {
                       <p className="text-xs text-muted-foreground">
                         {s.orders}件 ・ 支払 {money(s.paidTotal)} ・ 返金 {money(s.refundedTotal)}
                         {s.discountTotal > 0 ? ` ・ 割引 ${money(s.discountTotal)}` : ""}
-                        {s.gross ? ` ・ 粗利 ${money(s.gross.profit)}${s.gross.margin !== null ? `(${s.gross.margin}%)` : ""}` : ""}
+                        {s.gross ? ` ・ 粗利 ${yenText(s.gross.profit)}${s.gross.margin !== null ? `(${s.gross.margin}%)` : ""}` : ""}
                       </p>
                     </div>
                     <div className="shrink-0 text-right">
@@ -86,7 +86,7 @@ export function AdminSales() {
               <div className={cn("flex items-center justify-between pt-3 text-sm font-bold")}>
                 <span>
                   全店舗の合計 ・ {r.totals.orders}件
-                  {r.totals.gross ? ` ・ 粗利 ${money(r.totals.gross.profit)}(原価入力分)` : ""}
+                  {r.totals.gross ? ` ・ 粗利 ${yenText(r.totals.gross.profit)}(原価入力分)` : ""}
                 </span>
                 <span className="text-xl font-extrabold tracking-tight">{money(r.totals.netSales)}</span>
               </div>

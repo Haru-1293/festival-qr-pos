@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import type { AdminCashSummary, CashTotals, ClosingDto } from "@shared/api";
+import type { AdminCashSummary, CashTotals, ClosingDto, ReceptionPlaceDto } from "@shared/api";
 import { ErrorText, Field } from "@/components/Shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -52,18 +52,18 @@ export function AdminCash() {
     void load().catch(() => undefined);
   }, [load]);
 
-  const selected = target === "ALL" ? summary?.total : summary?.users.find((u) => u.userId === target)?.totals;
+  const selected = target === "ALL" ? summary?.total : summary?.places.find((u) => u.placeId === target)?.totals;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const hasCount = counted !== "";
-    const label = target === "ALL" ? "全受付" : (summary?.users.find((u) => u.userId === target)?.nickname ?? "");
+    const label = target === "ALL" ? "全受付" : (summary?.places.find((u) => u.placeId === target)?.name ?? "");
     if (!(await confirm(`${label}の現金を締めます。締めた記録は変更できません。よろしいですか?`, { destructive: true }))) return;
     void run(async () => {
       const r = await api<{ closing: ClosingDto }>("/cash/closings", {
         body: {
-          target: target === "ALL" ? "ALL" : "USER",
-          userId: target === "ALL" ? undefined : target,
+          target: target === "ALL" ? "ALL" : "PLACE",
+          placeId: target === "ALL" ? undefined : target,
           countedAmount: hasCount ? Number(counted) : null,
           note: note || undefined,
         },
@@ -92,11 +92,11 @@ export function AdminCash() {
           </CardContent>
         </Card>
 
-        {summary.users.map((u) => (
-          <Card key={u.userId}>
+        {summary.places.map((u) => (
+          <Card key={u.placeId}>
             <CardHeader>
               <CardTitle className="flex items-center justify-between gap-2">
-                <span className="truncate">{u.nickname}</span>
+                <span className="truncate">{u.name}</span>
                 <span className="shrink-0">{yen(u.totals.expected)}</span>
               </CardTitle>
               <CardDescription>未締め {u.totals.eventCount} 件</CardDescription>
@@ -106,10 +106,11 @@ export function AdminCash() {
             </CardContent>
           </Card>
         ))}
-        {summary.users.length === 0 && <p className="text-sm text-muted-foreground">未締めの現金記録はありません。</p>}
+        {summary.places.length === 0 && <p className="text-sm text-muted-foreground">受付の場所がありません。</p>}
       </div>
 
       <div className="flex flex-col gap-4">
+        <PlacesCard onChanged={load} />
         <Card>
           <CardHeader>
             <CardTitle>現金を締める</CardTitle>
@@ -124,9 +125,9 @@ export function AdminCash() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="ALL">全受付をまとめて</SelectItem>
-                    {summary.users.map((u) => (
-                      <SelectItem key={u.userId} value={u.userId}>
-                        {u.nickname}だけ
+                    {summary.places.map((u) => (
+                      <SelectItem key={u.placeId} value={u.placeId}>
+                        {u.name}だけ
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -169,7 +170,7 @@ export function AdminCash() {
                   <p className="font-semibold">
                     {formatDateTime(c.closedAt)}
                     <Badge variant="muted" className="ml-2">
-                      {c.scopeUserNickname ? c.scopeUserNickname : c.scopeKind === "MANUAL" ? "手動(全受付)" : "日次(全受付)"}
+                      {c.scopePlaceName ?? c.scopeUserNickname ?? (c.scopeKind === "MANUAL" ? "手動(全受付)" : "日次(全受付)")}
                     </Badge>
                   </p>
                   <p className="font-bold">{yen(c.expectedAmount)}</p>
@@ -187,5 +188,118 @@ export function AdminCash() {
         </Card>
       </div>
     </div>
+  );
+}
+
+/** 受付の場所(複数設置)。追加・名前の変更・停止は全体管理者だけ。受付アカウントは場所に固定されない */
+function PlacesCard({ onChanged }: { onChanged: () => Promise<void> }) {
+  const confirm = useConfirm();
+  const [places, setPlaces] = useState<ReceptionPlaceDto[]>([]);
+  const [name, setName] = useState("");
+  const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
+  const { pending, error, run } = useAction();
+  const load = useCallback(async () => setPlaces((await api<{ places: ReceptionPlaceDto[] }>("/admin/places")).places), []);
+  useEffect(() => {
+    void load().catch(() => undefined);
+  }, [load]);
+  const after = async () => {
+    await load();
+    await onChanged();
+  };
+  const active = places.filter((p) => p.status === "ACTIVE");
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>受付の場所</CardTitle>
+        <CardDescription>
+          受付を複数置くときは、場所を追加します。現金の記録と締めは場所ごとになります。受付の担当者は場所に固定されず、端末で場所を選べます(場所が1つのときは選択画面は出ません)。
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <ul className="flex flex-col divide-y divide-border">
+          {places.map((p) => (
+            <li key={p.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">
+              {editing?.id === p.id ? (
+                <>
+                  <Input aria-label="場所の名前" className="h-10 min-w-0 flex-1" maxLength={30} value={editing.name} onChange={(e) => setEditing({ id: p.id, name: e.target.value })} />
+                  <Button
+                    size="sm"
+                    disabled={pending || !editing.name.trim()}
+                    onClick={() =>
+                      void run(async () => {
+                        await api(`/admin/places/${p.id}`, { method: "PATCH", body: { name: editing.name } });
+                        setEditing(null);
+                        await after();
+                      })
+                    }
+                  >
+                    保存
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => setEditing(null)}>
+                    やめる
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <span className="min-w-0 flex-1 truncate font-semibold">{p.name}</span>
+                  {p.status === "ARCHIVED" && <Badge variant="muted">停止中</Badge>}
+                  <Button size="sm" variant="outline" onClick={() => setEditing({ id: p.id, name: p.name })}>
+                    名前を変更
+                  </Button>
+                  {p.status === "ACTIVE" ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={pending || active.length <= 1}
+                      onClick={async () => {
+                        if (!(await confirm(`「${p.name}」を停止しますか?(記録は残ります)`, { destructive: true }))) return;
+                        void run(async () => {
+                          await api(`/admin/places/${p.id}`, { method: "PATCH", body: { status: "ARCHIVED" } });
+                          await after();
+                        });
+                      }}
+                    >
+                      停止
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={pending}
+                      onClick={() =>
+                        void run(async () => {
+                          await api(`/admin/places/${p.id}`, { method: "PATCH", body: { status: "ACTIVE" } });
+                          await after();
+                        })
+                      }
+                    >
+                      再開
+                    </Button>
+                  )}
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+        <form
+          className="flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!name.trim()) return;
+            void run(async () => {
+              await api("/admin/places", { body: { name, sortOrder: places.length } });
+              setName("");
+              await after();
+            });
+          }}
+        >
+          <Input aria-label="追加する場所の名前" placeholder="場所の名前(例: 正門受付)" className="h-11 min-w-0 flex-1" maxLength={30} value={name} onChange={(e) => setName(e.target.value)} />
+          <Button type="submit" disabled={pending || !name.trim()}>
+            追加
+          </Button>
+        </form>
+        <ErrorText message={error} />
+      </CardContent>
+    </Card>
   );
 }

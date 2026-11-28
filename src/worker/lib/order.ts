@@ -10,8 +10,12 @@ export const orderNo = (orderId: string): string => orderId.slice(-8);
 export interface PickRow {
   segmentId: string;
   segmentName: string;
+  /** 商品ならその商品ID、空項目なら項目ID */
   productId: string;
+  /** 空項目(商品ではない。値引きだけの選択肢) */
+  blank: boolean;
   name: string;
+  /** 商品は0以上、空項目は0以下(値引き) */
   surcharge: number;
   /** 1セットあたりの選択数 */
   count: number;
@@ -22,6 +26,8 @@ export interface RawLine extends QuoteLine {
   discountable: boolean;
   /** セットのとき: 選ばれた内訳 */
   pickRows?: PickRow[];
+  /** セットのとき: 空項目による1セットあたりの値引き額(定価・単価からすでに引いてある) */
+  blankDiscount?: number;
   /** この行へ按分された割引(全ユーザー割引・クーポンの合計) */
   discountAllocated: number;
 }
@@ -128,12 +134,12 @@ export async function quoteCart(
     setIds.length
       ? db
           .prepare(
-            `SELECT i.segment_id, i.product_id, i.surcharge FROM set_segment_items i JOIN set_segments g ON g.id = i.segment_id
+            `SELECT i.id, i.segment_id, i.product_id, i.label, i.surcharge FROM set_segment_items i JOIN set_segments g ON g.id = i.segment_id
               WHERE g.set_id IN (${qs(setIds.length)})`,
           )
           .bind(...setIds)
-          .all<{ segment_id: string; product_id: string; surcharge: number }>()
-      : Promise.resolve({ results: [] as { segment_id: string; product_id: string; surcharge: number }[] }),
+          .all<{ id: string; segment_id: string; product_id: string | null; label: string | null; surcharge: number }>()
+      : Promise.resolve({ results: [] as { id: string; segment_id: string; product_id: string | null; label: string | null; surcharge: number }[] }),
     loadRunningCut(db, shopId, now),
     loadVersion(db, shopId),
   ]);
@@ -141,7 +147,8 @@ export async function quoteCart(
   const setById = new Map(setRes.results.map((r) => [r.id, r]));
   const segsBySet = new Map<string, SegRow[]>();
   for (const g of segRes.results) segsBySet.set(g.set_id, [...(segsBySet.get(g.set_id) ?? []), g]);
-  const surchargeOf = new Map(itemRes.results.map((r) => [`${r.segment_id}|${r.product_id}`, r.surcharge]));
+  // 選択肢の識別子は、商品ならその商品ID、空項目なら項目ID
+  const itemOf = new Map(itemRes.results.map((r) => [`${r.segment_id}|${r.product_id ?? r.id}`, { surcharge: r.surcharge, blankLabel: r.product_id === null ? (r.label ?? "") : null }]));
 
   const raw: RawLine[] = [];
   const problems: QuoteProblem[] = [];
@@ -190,9 +197,13 @@ export async function quoteCart(
         }
         const counts = new Map<string, number>();
         for (const pid of arr) {
-          const sur = surchargeOf.get(`${g.id}|${pid}`);
+          const item = itemOf.get(`${g.id}|${pid}`);
+          if (item && item.blankLabel !== null) {
+            counts.set(pid, (counts.get(pid) ?? 0) + 1);
+            continue;
+          }
           const p = prodById.get(pid);
-          if (sur === undefined || !p) {
+          if (!item || !p) {
             bad(`${st.name}「${g.name}」に選べない商品が含まれています。選び直してください`);
             ok = false;
             break;
@@ -217,8 +228,9 @@ export async function quoteCart(
           break;
         }
         for (const [pid, count] of counts) {
-          const p = prodById.get(pid)!;
-          pickRows.push({ segmentId: g.id, segmentName: g.name, productId: pid, name: p.name, surcharge: surchargeOf.get(`${g.id}|${pid}`)!, count });
+          const item = itemOf.get(`${g.id}|${pid}`)!;
+          if (item.blankLabel !== null) pickRows.push({ segmentId: g.id, segmentName: g.name, productId: pid, blank: true, name: item.blankLabel, surcharge: item.surcharge, count });
+          else pickRows.push({ segmentId: g.id, segmentName: g.name, productId: pid, blank: false, name: prodById.get(pid)!.name, surcharge: item.surcharge, count });
         }
       }
       if (!ok) continue;
@@ -226,22 +238,29 @@ export async function quoteCart(
         bad(`${st.name} の内訳を選んでください`);
         continue;
       }
-      for (const r of pickRows) addNeed(prodById.get(r.productId)!, "inSet", r.count * it.quantity);
+      for (const r of pickRows) if (!r.blank) addNeed(prodById.get(r.productId)!, "inSet", r.count * it.quantity);
       const down = st.discountable === 1 ? cutAmount(st.price, cut) : 0;
-      const unit = st.price - down;
-      const perUnitSurcharge = pickRows.reduce((a, r) => a + r.surcharge * r.count, 0);
+      // 空項目の値引きは、セット価格(定価・値下げ後の単価)から引く。追加料金(正の分)だけが surchargeTotal になる
+      const blankDiscount = pickRows.reduce((a, r) => a + (r.blank ? -r.surcharge * r.count : 0), 0);
+      const unit = st.price - down - blankDiscount;
+      if (unit < 0) {
+        bad(`${st.name} の値引きがセット価格を超えています。選び直してください`);
+        continue;
+      }
+      const perUnitSurcharge = pickRows.reduce((a, r) => a + (r.blank ? 0 : r.surcharge * r.count), 0);
       raw.push({
         kind: "SET",
         productId: st.id,
         name: st.name,
         quantity: it.quantity,
-        listUnitPrice: st.price,
+        listUnitPrice: st.price - blankDiscount,
         unitPrice: unit,
         surchargeTotal: perUnitSurcharge * it.quantity,
         lineTotal: unit * it.quantity + perUnitSurcharge * it.quantity,
         discountable: st.discountable === 1,
         discountAllocated: 0,
         pickRows,
+        blankDiscount,
         components: pickRows.flatMap((r) =>
           Array.from({ length: r.count }, () => ({ segmentName: r.segmentName, productId: r.productId, name: r.name, surcharge: r.surcharge })),
         ),
@@ -310,7 +329,7 @@ export async function quoteCart(
       : { discounts: [], perLine: raw.map(() => 0), couponError: null };
   raw.forEach((l, i) => (l.discountAllocated = dres.perLine[i]));
   const discountTotal = dres.perLine.reduce((a, n) => a + n, 0);
-  const lines: QuoteLine[] = raw.map(({ discountable: _d, pickRows: _p, discountAllocated: _a, ...l }) => l);
+  const lines: QuoteLine[] = raw.map(({ discountable: _d, pickRows: _p, blankDiscount: _b, discountAllocated: _a, ...l }) => l);
   return {
     lines,
     raw,
@@ -361,7 +380,7 @@ export async function loadPayResult(db: D1Database, orderId: string): Promise<Pa
            FROM order_line_components c JOIN order_lines l ON l.id = c.order_line_id WHERE l.order_id = ? ORDER BY c.rowid`,
       )
       .bind(orderId)
-      .all<{ order_line_id: string; segment_name_snapshot: string; product_id: string; name_snapshot: string; quantity: number; surcharge: number }>(),
+      .all<{ order_line_id: string; segment_name_snapshot: string; product_id: string | null; name_snapshot: string; quantity: number; surcharge: number }>(),
     db
       .prepare(`SELECT kind, discount_id, coupon_id, name_snapshot, amount FROM order_discounts WHERE order_id = ? ORDER BY apply_seq`)
       .bind(orderId)
@@ -394,7 +413,7 @@ export async function loadPayResult(db: D1Database, orderId: string): Promise<Pa
                 // 保存は「数量ぶんの合計」。1セットあたりの個数に戻して並べる
                 Array.from({ length: c.quantity / r.quantity }, () => ({
                   segmentName: c.segment_name_snapshot,
-                  productId: c.product_id,
+                  productId: c.product_id ?? "",
                   name: c.name_snapshot,
                   surcharge: c.surcharge,
                 })),

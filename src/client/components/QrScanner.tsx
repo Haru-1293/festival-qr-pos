@@ -1,4 +1,5 @@
 import jsQR from "jsqr";
+import { SwitchCamera } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 interface BarcodeDetectorLike {
@@ -19,6 +20,16 @@ export function QrScanner({ onScan, onClose, accept }: { onScan: (value: string)
   const [error, setError] = useState<string | null>(null);
   // 読み取れないQR(種類ちがい)のとき、読み取り画面の上に警告を出す。閉じるまで読み取りを止める
   const [rejected, setRejected] = useState<string | null>(null);
+  // カメラの切り替え。台数がわかるときは順に切り替え、わからないときは前面/背面を切り替える
+  const [camera, setCamera] = useState<{ deviceId?: string; facing: "environment" | "user" }>(() => {
+    try {
+      const saved = localStorage.getItem("scanner.deviceId");
+      return saved ? { deviceId: saved, facing: "environment" } : { facing: "environment" };
+    } catch {
+      return { facing: "environment" };
+    }
+  });
+  const camerasRef = useRef<MediaDeviceInfo[]>([]);
   const pausedRef = useRef(false);
   const ignoreUntil = useRef(0);
   // 呼び出し側が毎回新しい関数を渡しても、カメラを起動し直さないよう ref に持つ
@@ -38,7 +49,15 @@ export function QrScanner({ onScan, onClose, accept }: { onScan: (value: string)
         return;
       }
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+        const tryStart = (video: MediaTrackConstraints) => navigator.mediaDevices.getUserMedia({ video, audio: false });
+        try {
+          stream = await tryStart(camera.deviceId ? { deviceId: { exact: camera.deviceId } } : { facingMode: { ideal: camera.facing } });
+        } catch (e) {
+          // 前回選んだカメラが使えなくなっていたら、既定のカメラに戻す
+          if (camera.deviceId && (e as { name?: string }).name === "OverconstrainedError") stream = await tryStart({ facingMode: { ideal: "environment" } });
+          else throw e;
+        }
+        camerasRef.current = (await navigator.mediaDevices.enumerateDevices().catch(() => [])).filter((d) => d.kind === "videoinput");
       } catch (e) {
         const name = (e as { name?: string }).name;
         setError(
@@ -107,7 +126,24 @@ export function QrScanner({ onScan, onClose, accept }: { onScan: (value: string)
       if (timer) window.clearTimeout(timer);
       stream?.getTracks().forEach((t) => t.stop());
     };
-  }, []);
+  }, [camera]);
+
+  const switchCamera = () => {
+    const cams = camerasRef.current;
+    const cur = cams.findIndex((d) => d.deviceId === camera.deviceId);
+    if (cams.length > 1) {
+      // 使っているカメラの次へ。いまのカメラがわからないとき(既定)は先頭以外へ
+      const next = cams[(cur + 1) % cams.length]!;
+      try {
+        localStorage.setItem("scanner.deviceId", next.deviceId);
+      } catch {
+        /* 保存できなくても切り替えはできる */
+      }
+      setCamera({ deviceId: next.deviceId, facing: camera.facing });
+    } else {
+      setCamera({ facing: camera.facing === "environment" ? "user" : "environment" });
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-black/90 p-4">
@@ -116,6 +152,11 @@ export function QrScanner({ onScan, onClose, accept }: { onScan: (value: string)
           <p className="rounded-lg bg-card p-4 text-sm">{error}</p>
         ) : (
           <video ref={videoRef} playsInline muted className="aspect-square w-full rounded-lg bg-black object-cover" />
+        )}
+        {!error && (
+          <button type="button" className="flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-white/15 text-base font-semibold text-white" onClick={switchCamera}>
+            <SwitchCamera className="size-5" /> カメラを切り替える
+          </button>
         )}
         <button className="h-12 w-full rounded-lg bg-card text-base font-semibold" onClick={onClose}>
           閉じる

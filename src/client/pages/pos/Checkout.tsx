@@ -643,7 +643,7 @@ function QuoteLineRow({ l }: { l: QuoteLine }) {
           {money(l.lineTotal)}
         </span>
       </div>
-      {l.components && l.components.length > 0 && <p className="text-xs text-muted-foreground">{l.components.map((c) => `${c.name}${c.surcharge > 0 ? `(+${c.surcharge})` : ""}`).join("、")}</p>}
+      {l.components && l.components.length > 0 && <p className="text-xs text-muted-foreground">{l.components.map((c) => `${c.name}${c.surcharge !== 0 ? `(${c.surcharge > 0 ? "+" : "−"}${Math.abs(c.surcharge)})` : ""}`).join("、")}</p>}
     </div>
   );
 }

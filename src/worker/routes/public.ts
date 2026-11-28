@@ -1,8 +1,11 @@
 import { Hono } from "hono";
 import { z } from "zod";
+import { menuImageCacheKey } from "../lib/menuImages";
+import { loadSets } from "../lib/sets";
 import type { CallBoardDto, PublicMenuItem, PublicShopDto } from "@shared/api";
 import type { AppEnv } from "../env";
 import { notFound } from "../lib/errors";
+import { getImageCacheSeconds, imageCacheControl } from "../lib/settings";
 import { MENU_IMAGE_KEY, menuImageUrl, readMenuImage } from "../lib/menuImages";
 import { zv as zValidator } from "../lib/validate";
 
@@ -33,10 +36,7 @@ export const publicRoutes = new Hono<AppEnv>()
         )
         .bind(shopId)
         .all<{ name: string; price: number; description: string | null; image_key: string | null; manual_sold_out: number; track_stock: number; stock_qty: number | null }>(),
-      db
-        .prepare("SELECT name, price, description, image_key, manual_sold_out FROM sets WHERE shop_id = ? AND status = 'ACTIVE' ORDER BY sort_order, created_at")
-        .bind(shopId)
-        .all<{ name: string; price: number; description: string | null; image_key: string | null; manual_sold_out: number }>(),
+      loadSets(db, shopId, { cut: null, posOnly: true }),
     ]);
     const items: PublicMenuItem[] = [
       ...products.results.map((p) => ({
@@ -47,7 +47,20 @@ export const publicRoutes = new Hono<AppEnv>()
         imageUrl: menuImageUrl(p.image_key),
         soldOut: p.manual_sold_out === 1 || (p.track_stock === 1 && (p.stock_qty ?? 0) <= 0),
       })),
-      ...sets.results.map((s) => ({ kind: "SET" as const, name: s.name, price: s.price, description: s.description, imageUrl: menuImageUrl(s.image_key), soldOut: s.manual_sold_out === 1 })),
+      ...sets.map((s) => ({
+        kind: "SET" as const,
+        name: s.name,
+        price: s.price,
+        description: s.description,
+        imageUrl: s.imageUrl,
+        soldOut: s.manualSoldOut,
+        segments: s.segments.map((g) => ({
+          name: g.name,
+          required: g.required,
+          pickCount: g.pickCount,
+          items: g.items.map((i) => ({ name: i.name, imageUrl: i.imageUrl, surcharge: i.surcharge, blank: i.blank, soldOut: i.disabled })),
+        })),
+      })),
     ];
     c.header("Cache-Control", "public, max-age=15");
     return c.json({ shopName: shop.display_name, items });
@@ -55,16 +68,26 @@ export const publicRoutes = new Hono<AppEnv>()
   // メニュー画像(公開。キーは画像ごとに別で変わらないので、長くキャッシュする)
   .get("/menu-images/:key", zValidator("param", z.object({ key: z.string().regex(MENU_IMAGE_KEY) })), async (c) => {
     const { key } = c.req.valid("param");
+    const seconds = await getImageCacheSeconds(c.env.DB);
+    const etag = `"${key}"`; // キーは画像ごとに別(差し替えると別のキー)なので、キーがそのまま中身の識別になる
+    const headers = {
+      "cache-control": imageCacheControl(seconds),
+      etag,
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'",
+    };
+    if (c.req.header("if-none-match") === etag) return new Response(null, { status: 304, headers });
+    // 覚えさせる設定のときは、エッジのキャッシュからも返す(D1/R2を読まない)
+    const cache = seconds > 0 ? (globalThis as unknown as { caches?: { default?: Cache } }).caches?.default : undefined;
+    const cacheKey = new Request(menuImageCacheKey(key));
+    const hit = await cache?.match(cacheKey);
+    // 保存時の Cache-Control は設定を変える前のものかもしれないので、いまの設定で付け直す
+    if (hit) return new Response(hit.body, { headers: { ...headers, "content-type": hit.headers.get("content-type") ?? "application/octet-stream" } });
     const img = await readMenuImage(c.env, key);
     if (!img) throw notFound("画像が見つかりません");
-    return new Response(img.body, {
-      headers: {
-        "content-type": img.type,
-        "cache-control": "public, max-age=86400, immutable",
-        "x-content-type-options": "nosniff",
-        "content-security-policy": "default-src 'none'",
-      },
-    });
+    const res = new Response(img.body, { headers: { ...headers, "content-type": img.type } });
+    if (cache) c.executionCtx.waitUntil(cache.put(cacheKey, res.clone()));
+    return res;
   })
   // 呼び出しボード。店舗がオンにしているときだけ。番号だけを返す(最近の受け渡し済みは出さない)
   .get("/shops/:shopId/board", shopParam, async (c) => {

@@ -313,7 +313,7 @@ export async function performRefund(
       `SELECT c.order_line_id, c.product_id, c.quantity FROM order_line_components c JOIN order_lines l ON l.id = c.order_line_id WHERE l.order_id = ?`,
     )
     .bind(orderId)
-    .all<{ order_line_id: string; product_id: string; quantity: number }>();
+    .all<{ order_line_id: string; product_id: string | null; quantity: number }>();
 
   // 返金する行と金額を決める
   interface Pick {
@@ -426,7 +426,7 @@ export async function performRefund(
       // セット内の商品は、返金する数に応じて1セットあたりの個数ぶん戻す
       const per = new Map<string, number>();
       for (const cmp of comps) {
-        if (cmp.order_line_id !== p.line.id) continue;
+        if (cmp.order_line_id !== p.line.id || cmp.product_id === null) continue; // 空項目(商品ではない)は戻す在庫がない
         per.set(cmp.product_id, (per.get(cmp.product_id) ?? 0) + cmp.quantity / p.line.quantity);
       }
       for (const [pid, perSet] of per) {

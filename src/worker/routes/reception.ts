@@ -5,6 +5,8 @@ import type { CashOpResult, LookupResponse, ReceptionSummary } from "@shared/api
 import { cashToUnits, unitsToCash } from "@shared/currency";
 import type { AppEnv, AuthContext } from "../env";
 import { auditStmt, auditStmtIfExists } from "../lib/audit";
+import { emptyTotals, finalizeTotals } from "../lib/cash";
+import { PLACE_HEADER, listPlaces, resolvePlaceId } from "../lib/places";
 import { loadLedgerResult, loadOpenTotals, loadRecentEvents } from "../lib/cash";
 import { CARD_SELECT, type CardRow, cardUsableSql } from "../lib/cards";
 import { activateCard, resolveActivationPin } from "../lib/cardActivate";
@@ -110,6 +112,7 @@ async function performCharge(
   auth: AuthContext,
   lookup: LookupRow,
   b: { requestId: string; cashAmount: number },
+  placeId: string,
 ): Promise<{ body: CashOpResult; status: 200 | 201 }> {
   const currency = await getCurrency(db);
   const units = cashToUnits(b.cashAmount, currency.yenPerUnit);
@@ -139,10 +142,10 @@ async function performCharge(
       // ③ 現金台帳(円)
       db
         .prepare(
-          `INSERT INTO cash_events (id, reception_user_id, kind, amount, ledger_id, created_at, request_id)
-           SELECT ?, ?, 'CHARGE', ?, ?, ?, ? WHERE EXISTS (${LEDGER_EXISTS_SQL})`,
+          `INSERT INTO cash_events (id, reception_user_id, place_id, kind, amount, ledger_id, created_at, request_id)
+           SELECT ?, ?, ?, 'CHARGE', ?, ?, ?, ? WHERE EXISTS (${LEDGER_EXISTS_SQL})`,
         )
-        .bind(eventId, auth.userId, b.cashAmount, ledgerId, now, b.requestId, ledgerId),
+        .bind(eventId, auth.userId, placeId, b.cashAmount, ledgerId, now, b.requestId, ledgerId),
       auditStmtIfExists(
         db,
         { actor: auth, action: "cash.charge", targetType: "wallet", targetId: lookup.wallet_id, after: { ledgerId, units, cashYen: b.cashAmount } },
@@ -166,21 +169,21 @@ async function performCharge(
 export const receptionRoutes = new Hono<AppEnv>()
   .use("*", requireRole("RECEPTION"))
 
-  // 自分の未締めの現金集計と、直近の記録
+  // いまの場所の未締めの現金集計と、直近の記録(担当者ではなく場所の分。担当者が交代しても引き継がれる)
   .get("/summary", async (c) => {
-    const auth = requireAuth(c);
-    const [{ total }, recent, ops, currency] = await Promise.all([
-      loadOpenTotals(c.env.DB, auth.userId),
-      loadRecentEvents(c.env.DB, auth.userId),
-      getOperations(c.env.DB),
-      getCurrency(c.env.DB),
-    ]);
+    const db = c.env.DB;
+    const [places, ops, currency] = await Promise.all([listPlaces(db), getOperations(db), getCurrency(db)]);
+    const asked = c.req.header(PLACE_HEADER)?.trim();
+    const place = places.find((p) => p.id === asked) ?? (places.length === 1 ? places[0] : null);
+    const [totals, recent] = place ? await Promise.all([loadOpenTotals(db, place.id).then((r) => r.total), loadRecentEvents(db, place.id)]) : [finalizeTotals(emptyTotals()), []];
     return c.json({
-      totals: total,
+      totals,
       recent,
       closingMode: ops.closingMode,
       canCloseSelf: ops.closingMode === "SHIFT",
       yenPerUnit: currency.yenPerUnit,
+      place,
+      places,
     } satisfies ReceptionSummary);
   })
 
@@ -310,6 +313,7 @@ export const receptionRoutes = new Hono<AppEnv>()
       const auth = requireAuth(c);
       const b = c.req.valid("json");
       const db = c.env.DB;
+      const placeId = await resolvePlaceId(c);
       if (!CARD_QR_PATTERN.test(b.token)) throw badRequest("カードのQRではありません", "INVALID_QR");
       const card = await db.prepare(`${CARD_SELECT} WHERE c.qr_token_hash = ?`).bind(await sha256Hex(b.token)).first<CardRow>();
       if (!card) throw badRequest("このカードは登録されていないか、無効になっています", "INVALID_QR");
@@ -344,7 +348,7 @@ export const receptionRoutes = new Hono<AppEnv>()
       if (b.cashAmount === 0) return c.json({ lookup, charge: null, chargeError: null, replayed: false }, 201);
       // 有効化は済んでいる。チャージだけ失敗したときは、その旨を返す(カードは読み取り済みなので、そのままチャージをやり直せる)
       try {
-        const out = await performCharge(db, auth, { id: lookup.lookupId, wallet_id: walletId, card_id: card.id, expires_at: lookup.expiresAt }, { requestId: b.requestId, cashAmount: b.cashAmount });
+        const out = await performCharge(db, auth, { id: lookup.lookupId, wallet_id: walletId, card_id: card.id, expires_at: lookup.expiresAt }, { requestId: b.requestId, cashAmount: b.cashAmount }, placeId);
         return c.json({ lookup: { ...lookup, wallet: { ...lookup.wallet, balance: out.body.balanceAfter } }, charge: out.body, chargeError: null, replayed: false }, 201);
       } catch (e) {
         return c.json({ lookup, charge: null, chargeError: e instanceof Error ? e.message : "チャージできませんでした", replayed: false }, 201);
@@ -367,12 +371,13 @@ export const receptionRoutes = new Hono<AppEnv>()
       const auth = requireAuth(c);
       const b = c.req.valid("json");
       const db = c.env.DB;
+      const placeId = await resolvePlaceId(c);
       const lookup = await getLookupRow(db, b.lookupId, auth.userId);
       const replay = await tryReplay(db, b.requestId, auth.userId, "CHARGE", { walletId: lookup.wallet_id, cashAmount: b.cashAmount });
       if (replay) return c.json(replay);
       assertLookupFresh(lookup);
 
-      const out = await performCharge(db, auth, lookup, b);
+      const out = await performCharge(db, auth, lookup, b, placeId);
       return c.json(out.body, out.status);
     },
   )
@@ -394,6 +399,7 @@ export const receptionRoutes = new Hono<AppEnv>()
       const auth = requireAuth(c);
       const b = c.req.valid("json");
       const db = c.env.DB;
+      const placeId = await resolvePlaceId(c);
       const lookup = await getLookupRow(db, b.lookupId, auth.userId);
       const replay = await tryReplay(db, b.requestId, auth.userId, "PAYOUT", { walletId: lookup.wallet_id, units: b.expectedBalance });
       if (replay) return c.json(replay);
@@ -443,10 +449,10 @@ export const receptionRoutes = new Hono<AppEnv>()
             .bind(ledgerId, lookup.wallet_id, ledgerId),
           db
             .prepare(
-              `INSERT INTO cash_events (id, reception_user_id, kind, amount, ledger_id, created_at, request_id)
-               SELECT ?, ?, 'PAYOUT', ?, ?, ?, ? WHERE EXISTS (${LEDGER_EXISTS_SQL})`,
+              `INSERT INTO cash_events (id, reception_user_id, place_id, kind, amount, ledger_id, created_at, request_id)
+               SELECT ?, ?, ?, 'PAYOUT', ?, ?, ?, ? WHERE EXISTS (${LEDGER_EXISTS_SQL})`,
             )
-            .bind(eventId, auth.userId, cash, ledgerId, now, b.requestId, ledgerId),
+            .bind(eventId, auth.userId, placeId, cash, ledgerId, now, b.requestId, ledgerId),
           auditStmtIfExists(
             db,
             { actor: auth, action: "cash.payout", targetType: "wallet", targetId: lookup.wallet_id, after: { ledgerId, units: b.expectedBalance, cashYen: cash } },
@@ -496,6 +502,7 @@ export const receptionRoutes = new Hono<AppEnv>()
       const { ledgerId: origId } = c.req.valid("param");
       const b = c.req.valid("json");
       const db = c.env.DB;
+      const placeId = await resolvePlaceId(c);
       const replay = await tryReplay(db, b.requestId, auth.userId, "CHARGE_CORRECTION", { correctsLedgerId: origId });
       if (replay) return c.json(replay);
 
@@ -550,10 +557,10 @@ export const receptionRoutes = new Hono<AppEnv>()
             .bind(ledgerId, orig.wallet_id, ledgerId),
           db
             .prepare(
-              `INSERT INTO cash_events (id, reception_user_id, kind, amount, ledger_id, reason, created_at, request_id)
-               SELECT ?, ?, 'CORRECTION', ?, ?, ?, ?, ? WHERE EXISTS (${LEDGER_EXISTS_SQL})`,
+              `INSERT INTO cash_events (id, reception_user_id, place_id, kind, amount, ledger_id, reason, created_at, request_id)
+               SELECT ?, ?, ?, 'CORRECTION', ?, ?, ?, ?, ? WHERE EXISTS (${LEDGER_EXISTS_SQL})`,
             )
-            .bind(eventId, auth.userId, deltaCash, ledgerId, b.reason, now, b.requestId, ledgerId),
+            .bind(eventId, auth.userId, placeId, deltaCash, ledgerId, b.reason, now, b.requestId, ledgerId),
           auditStmtIfExists(
             db,
             {
@@ -602,11 +609,12 @@ export const receptionRoutes = new Hono<AppEnv>()
       const auth = requireAuth(c);
       const b = c.req.valid("json");
       const db = c.env.DB;
+      const placeId = await resolvePlaceId(c);
       const eventId = newId();
       // 回収できるのは、いま手元にあるはずの現金(未締めのチャージ − 払い戻し − 回収済み ± 訂正)まで。
       // 判定は挿入と同じ文の中で行い、同時に操作されても超過しない
       const heldSql = `(SELECT COALESCE(SUM(CASE kind WHEN 'CHARGE' THEN amount WHEN 'PAYOUT' THEN -amount WHEN 'DROP' THEN -amount ELSE amount END), 0)
-                          FROM cash_events WHERE reception_user_id = ? AND closing_id IS NULL)`;
+                          FROM cash_events WHERE place_id = ? AND closing_id IS NULL)`;
       const replay = async () => {
         const ex = await db
           .prepare("SELECT id, kind, reception_user_id FROM cash_events WHERE request_id = ?")
@@ -621,10 +629,10 @@ export const receptionRoutes = new Hono<AppEnv>()
         res = await db.batch([
           db
             .prepare(
-              `INSERT INTO cash_events (id, reception_user_id, kind, amount, reason, created_at, request_id)
-               SELECT ?, ?, 'DROP', ?, ?, ?, ? WHERE ? <= ${heldSql}`,
+              `INSERT INTO cash_events (id, reception_user_id, place_id, kind, amount, reason, created_at, request_id)
+               SELECT ?, ?, ?, 'DROP', ?, ?, ?, ? WHERE ? <= ${heldSql}`,
             )
-            .bind(eventId, auth.userId, b.amount, b.note ?? null, Date.now(), b.requestId, b.amount, auth.userId),
+            .bind(eventId, auth.userId, placeId, b.amount, b.note ?? null, Date.now(), b.requestId, b.amount, placeId),
           auditStmtIfExists(
             db,
             { actor: auth, action: "cash.drop", targetType: "cash_event", targetId: eventId, after: { cashYen: b.amount }, reason: b.note },
@@ -642,7 +650,7 @@ export const receptionRoutes = new Hono<AppEnv>()
       if ((res[0].meta.changes ?? 0) !== 1) {
         const r = await replay();
         if (r) return r;
-        const held = await db.prepare(`SELECT ${heldSql} AS h`).bind(auth.userId).first<{ h: number }>();
+        const held = await db.prepare(`SELECT ${heldSql} AS h`).bind(placeId).first<{ h: number }>();
         throw conflict(`手元にあるはずの現金(${(held?.h ?? 0).toLocaleString()}円)を超えて回収することはできません`, "DROP_EXCEEDS_CASH");
       }
       return c.json({ eventId, replayed: false }, 201);

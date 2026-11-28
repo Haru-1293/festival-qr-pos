@@ -12,13 +12,15 @@ import { hashPassword } from "../lib/crypto";
 import { badRequest, conflict, notFound } from "../lib/errors";
 import { getExpiryPolicy, validatePolicy } from "../lib/expiry";
 import { newId } from "../lib/ids";
+import { listPlaces } from "../lib/places";
 import { historyStmt } from "../lib/shopname";
-import { SETTING_KEYS, getCurrency, getOperations, setSettingStmt } from "../lib/settings";
+import { DEFAULT_IMAGE_CACHE_SECONDS, MAX_IMAGE_CACHE_SECONDS, SETTING_KEYS, getCurrency, getImageCacheSeconds, getOperations, resetImageCacheMemo, setSettingStmt } from "../lib/settings";
 import { readLoginQr, buildReceptionQrIssue, createStaffUser, getUserBasic, isUniqueViolation, listUsers } from "../lib/users";
 import { nicknameSchema, passwordSchema, staffLoginIdSchema } from "../lib/validation";
 import { requireAuth, requireRole } from "../middleware/auth";
 
 const idSchema = z.string().length(26);
+const placeNameSchema = z.string().trim().min(1, "場所の名前を入力してください").max(30, "30文字以内にしてください");
 const idParam = zValidator("param", z.object({ id: idSchema }));
 
 interface ShopRow {
@@ -358,6 +360,66 @@ export const adminRoutes = new Hono<AppEnv>()
     ]);
     return c.json({ currency: next });
   })
+  // 画像のキャッシュ時間(秒)。既定1時間、0で無効
+  .get("/settings/image-cache", async (c) => c.json({ seconds: await getImageCacheSeconds(c.env.DB), defaultSeconds: DEFAULT_IMAGE_CACHE_SECONDS, maxSeconds: MAX_IMAGE_CACHE_SECONDS }))
+  .put("/settings/image-cache", zValidator("json", z.object({ seconds: z.number().int().min(0, "0秒以上にしてください").max(MAX_IMAGE_CACHE_SECONDS, "1年(31536000秒)以内にしてください") })), async (c) => {
+    const auth = requireAuth(c);
+    const { seconds } = c.req.valid("json");
+    const before = await getImageCacheSeconds(c.env.DB);
+    await c.env.DB.batch([
+      setSettingStmt(c.env.DB, SETTING_KEYS.imageCacheSeconds, seconds, auth.userId),
+      auditStmt(c.env.DB, { actor: auth, action: "settings.image_cache", targetType: "settings", targetId: SETTING_KEYS.imageCacheSeconds, before: { seconds: before }, after: { seconds } }),
+    ]);
+    resetImageCacheMemo();
+    return c.json({ seconds });
+  })
+  // 受付の場所(複数設置)。追加・変更は全体管理者だけ。受付アカウントは場所に固定しない
+  .get("/places", async (c) => c.json({ places: await listPlaces(c.env.DB, { includeArchived: true }) }))
+  .post("/places", zValidator("json", z.object({ name: placeNameSchema, sortOrder: z.number().int().min(0).max(100000).default(0) })), async (c) => {
+    const auth = requireAuth(c);
+    const b = c.req.valid("json");
+    const id = newId();
+    try {
+      await c.env.DB.batch([
+        c.env.DB.prepare("INSERT INTO reception_places (id, name, sort_order, status, created_at) VALUES (?, ?, ?, 'ACTIVE', ?)").bind(id, b.name, b.sortOrder, Date.now()),
+        auditStmt(c.env.DB, { actor: auth, action: "reception_place.create", targetType: "reception_place", targetId: id, after: { name: b.name } }),
+      ]);
+    } catch (e) {
+      if (e instanceof Error && e.message.includes("UNIQUE constraint failed")) throw conflict("同じ名前の受付の場所があります", "PLACE_NAME_TAKEN");
+      throw e;
+    }
+    return c.json({ id }, 201);
+  })
+  .patch(
+    "/places/:id",
+    idParam,
+    zValidator("json", z.object({ name: placeNameSchema.optional(), sortOrder: z.number().int().min(0).max(100000).optional(), status: z.enum(["ACTIVE", "ARCHIVED"]).optional() })),
+    async (c) => {
+      const auth = requireAuth(c);
+      const { id } = c.req.valid("param");
+      const b = c.req.valid("json");
+      const db = c.env.DB;
+      const cur = (await listPlaces(db, { includeArchived: true })).find((p) => p.id === id);
+      if (!cur) throw notFound("受付の場所が見つかりません");
+      const next = { name: b.name ?? cur.name, sortOrder: b.sortOrder ?? cur.sortOrder, status: b.status ?? cur.status };
+      if (cur.status === "ACTIVE" && next.status === "ARCHIVED") {
+        const others = (await listPlaces(db)).filter((p) => p.id !== id).length;
+        if (others === 0) throw conflict("最後の受付の場所は停止できません", "LAST_PLACE");
+        const open = await db.prepare("SELECT COUNT(*) AS n FROM cash_events WHERE place_id = ? AND closing_id IS NULL").bind(id).first<{ n: number }>();
+        if ((open?.n ?? 0) > 0) throw conflict("未締めの現金があります。先に現金を締めてください", "PLACE_HAS_OPEN_CASH");
+      }
+      try {
+        await db.batch([
+          db.prepare("UPDATE reception_places SET name = ?, sort_order = ?, status = ? WHERE id = ?").bind(next.name, next.sortOrder, next.status, id),
+          auditStmt(db, { actor: auth, action: "reception_place.update", targetType: "reception_place", targetId: id, before: { name: cur.name, status: cur.status }, after: next }),
+        ]);
+      } catch (e) {
+        if (e instanceof Error && e.message.includes("UNIQUE constraint failed")) throw conflict("同じ名前の受付の場所があります", "PLACE_NAME_TAKEN");
+        throw e;
+      }
+      return c.json({ ok: true });
+    },
+  )
   // 運用設定: 現金の締めの単位、顧客QRの有効時間
   .get("/settings/operations", async (c) => c.json({ operations: await getOperations(c.env.DB) }))
   .put(

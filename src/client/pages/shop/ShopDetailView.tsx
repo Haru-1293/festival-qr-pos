@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { api, errorMessage } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { formatDateTime } from "@/lib/utils";
+import { formatDateTime, yenText } from "@/lib/utils";
 import { ShopSales } from "./ShopSales";
 
 const STATUS_LABEL = { ACTIVE: "営業中", SUSPENDED: "停止中", CLOSED: "終了" } as const;
@@ -96,8 +96,8 @@ export function ShopDetailView({ shopId, backTo }: { shopId: string; backTo?: st
           {s.gross && (
             <Stat
               label="粗利(原価を入力した商品)"
-              value={money(s.gross.profit)}
-              sub={`${s.gross.margin !== null ? `粗利率 ${s.gross.margin}% ・ ` : ""}原価 ${money(s.gross.cost)}${s.gross.coverage !== null ? ` ・ 売上の${s.gross.coverage}%が対象` : ""}`}
+              value={yenText(s.gross.profit)}
+              sub={`${s.gross.margin !== null ? `粗利率 ${s.gross.margin}% ・ ` : ""}原価 ${yenText(s.gross.cost)}${s.gross.coverage !== null ? ` ・ 売上の${s.gross.coverage}%が対象` : ""}`}
             />
           )}
         </div>

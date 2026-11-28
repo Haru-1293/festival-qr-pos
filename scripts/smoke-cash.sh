@@ -140,6 +140,9 @@ req $R1 POST /api/reception/charge/$BLED/correct "{\"requestId\":\"$(rid)\",\"ne
 expect "拒否時は残高不変" 0 "$(myBalance $BOB)"
 
 echo "== 途中回収 =="
+# 現金は担当者ではなく「場所」ごとに集計されるので、手元に十分な現金がある状態にしておく
+Q9=$(newQr $ALICE); lookup $R1 "$Q9"; L9=$(jget "['lookupId']")
+req $R1 POST /api/reception/charge "{\"lookupId\":\"$L9\",\"requestId\":\"$(rid)\",\"cashAmount\":1000}"; check "回収の前に1000円チャージ" 201
 DREQ=$(rid)
 req $R1 POST /api/reception/cash/drop "{\"requestId\":\"$DREQ\",\"amount\":30,\"note\":\"金庫へ\"}"; check "30円を途中回収" 201
 req $R1 POST /api/reception/cash/drop "{\"requestId\":\"$DREQ\",\"amount\":30,\"note\":\"金庫へ\"}"; check "再送" 200; expect "再送フラグ" True "$(jget "['replayed']")"
@@ -154,10 +157,10 @@ req $R1 POST /api/reception/cash/drop "{\"requestId\":\"$DREQ2\",\"amount\":$HEL
 req $R1 POST /api/reception/cash/drop "{\"requestId\":\"$DREQ2\",\"amount\":$HELD}"; check "回収後の再送は前回の結果" 200
 req $R1 POST /api/reception/cash/drop "{\"requestId\":\"$(rid)\",\"amount\":1}"; check "手元が0円なら1円も回収できない" 409
 
-echo "== 集計(受付A) =="
+echo "== 集計(場所ごと) =="
 req $R1 GET /api/reception/summary; check "受付Aの集計" 200
 # 受付Aの期待額を DB から独立に計算して突き合わせる
-EXP_A=$(sqlv "SELECT COALESCE(SUM(CASE kind WHEN 'CHARGE' THEN amount WHEN 'PAYOUT' THEN -amount WHEN 'DROP' THEN -amount ELSE amount END),0) FROM cash_events WHERE reception_user_id='$RA_ID'")
+EXP_A=$(sqlv "SELECT COALESCE(SUM(CASE kind WHEN 'CHARGE' THEN amount WHEN 'PAYOUT' THEN -amount WHEN 'DROP' THEN -amount ELSE amount END),0) FROM cash_events WHERE place_id='00000000000000000000000PL1' AND closing_id IS NULL")
 expect "APIの期待現金額 = DBからの独立計算" "$EXP_A" "$(jget "['totals']['expected']")"
 echo "     受付A: $(jget "['totals']")"
 expect "締めの単位の既定は日次" DAY "$(jget "['closingMode']")"
@@ -195,10 +198,45 @@ expect "締めた現金イベントは変更不可(トリガ)" 1 "$(npx wrangler
 expect "締めは書き換え不可(トリガ)" 1 "$(npx wrangler d1 execute DB --local --command "UPDATE cash_closings SET expected_amount = 0" 2>&1 | grep -c 'immutable')"
 # 締め後の訂正は新しい(未締めの)イベントになる
 req $R1 POST /api/reception/charge/$BLED/correct "{\"requestId\":\"$(rid)\",\"newCashAmount\":0,\"reason\":\"締め後の訂正\"}"; check "残高0の状態での減額訂正は拒否" 409
-# 受付Bの分を管理者が締める
-req $ADMIN POST /api/cash/closings "{\"target\":\"USER\",\"userId\":\"$RA_ID\"}"; check "未締めのない担当者を指定すると対象なし" 409
-req $ADMIN POST /api/cash/closings '{"target":"ALL","countedAmount":0}'; check "管理者が全受付を締める(Bの分)" 201; echo "     $(jget "['closing']")"
+# 締めた後、同じ場所には締める対象がない
+req $ADMIN POST /api/cash/closings '{"target":"ALL"}'; check "全受付を締めても対象なしは409" 409
+
+echo "== 受付の場所(複数設置) =="
+reqp() { # reqp <jar> <placeId> <METHOD> <path> [json]  受付端末が場所を知らせるヘッダつき
+  local jar=$1 pl=$2 method=$3 path=$4 body=${5:-}
+  local args=(-s -o "$TMP/body" -w '%{http_code}' -X "$method" -b "$jar" -c "$jar" -H "Origin: $BASE" -H "x-reception-place: $pl")
+  [ -n "$body" ] && args+=(-H 'content-type: application/json' --data "$body")
+  curl "${args[@]}" "$BASE$path" > "$TMP/code"
+}
+P1=00000000000000000000000PL1
+req $ADMIN GET /api/admin/places; check "場所の一覧" 200; expect "最初は1か所" 1 "$(jget "['places'].__len__()")"
+req $R1 GET /api/reception/summary; expect "1か所なら場所の選択は不要" 1 "$(jget "['places'].__len__()")"; expect "1か所なら自動でその場所" "$P1" "$(jget "['place']['id']")"
+req $R1 POST /api/admin/places '{"name":"正門"}'; check "受付は場所を追加できない" 403
+req $ADMIN POST /api/admin/places '{"name":""}'; check "名前が空は400" 400
+req $ADMIN POST /api/admin/places '{"name":"受付"}'; check "同名は409" 409
+req $ADMIN POST /api/admin/places '{"name":"正門受付","sortOrder":1}'; check "場所を追加(全体管理者)" 201; P2=$(jget "['id']")
+req $ADMIN PATCH /api/admin/places/$P2 '{"name":"正門前受付"}'; check "名前を変更" 200
+req $R1 GET /api/reception/summary; check "複数でも集計は読める" 200
+expect "場所が複数だと未選択(place=null)" None "$(jget "['place']")"
+expect "場所の一覧が返る" 2 "$(jget "['places'].__len__()")"
+Q10=$(newQr $ALICE); lookup $R1 "$Q10"; L10=$(jget "['lookupId']")
+req $R1 POST /api/reception/charge "{\"lookupId\":\"$L10\",\"requestId\":\"$(rid)\",\"cashAmount\":400}"; check "場所を選ばないチャージは400" 400; expect "コード" PLACE_REQUIRED "$(jget "['error']['code']")"
+reqp $R1 deadbeefdeadbeefdeadbeef00 POST /api/reception/charge "{\"lookupId\":\"$L10\",\"requestId\":\"$(rid)\",\"cashAmount\":400}"; check "存在しない場所は400" 400; expect "コード" PLACE_INVALID "$(jget "['error']['code']")"
+reqp $R1 $P2 POST /api/reception/charge "{\"lookupId\":\"$L10\",\"requestId\":\"$(rid)\",\"cashAmount\":400}"; check "場所を選んでチャージ" 201
+expect "現金は場所に記録(担当者ではなく)" "$P2" "$(sqlv "SELECT place_id FROM cash_events ORDER BY created_at DESC LIMIT 1")"
+reqp $R2 $P2 GET /api/reception/summary; expect "別の担当者でも同じ場所の現金が見える" 400 "$(jget "['totals']['expected']")"
+reqp $R2 $P1 GET /api/reception/summary; expect "別の場所の現金は混ざらない" 0 "$(jget "['totals']['eventCount']")"
+reqp $R1 $P2 GET /api/reception/summary; expect "担当者が場所を移っても働ける(同じアカウントで別場所)" "$P2" "$(jget "['place']['id']")"
+req $ADMIN GET /api/cash/admin-summary; expect "管理者の集計は場所ごと" 2 "$(jget "['places'].__len__()")"
+req $ADMIN POST /api/cash/closings "{\"target\":\"PLACE\",\"placeId\":\"$P1\"}"; check "未締めのない場所を指定すると対象なし" 409
+req $ADMIN POST /api/admin/places/$P2 '{}'; echo "  (POSTでの更新は不可: $(code))"
+req $ADMIN PATCH /api/admin/places/$P2 '{"status":"ARCHIVED"}'; check "未締めの現金がある場所は停止できない" 409; expect "コード" PLACE_HAS_OPEN_CASH "$(jget "['error']['code']")"
+req $ADMIN POST /api/cash/closings "{\"target\":\"PLACE\",\"placeId\":\"$P2\",\"countedAmount\":400}"; check "管理者が場所ごとに締める" 201; expect "期待額" 400 "$(jget "['closing']['expectedAmount']")"; expect "場所の名前つき" 正門前受付 "$(jget "['closing']['scopePlaceName']")"
 req $ADMIN GET /api/cash/closings; check "締めの履歴(管理者)" 200; expect "履歴は2件" 2 "$(python3 -I -c "import json;print(len(json.load(open('$TMP/body'))['closings']))")"
+req $ADMIN PATCH /api/admin/places/$P2 '{"status":"ARCHIVED"}'; check "締めたあとは停止できる" 200
+req $ADMIN PATCH /api/admin/places/$P1 '{"status":"ARCHIVED"}'; check "最後の場所は停止できない" 409
+req $R1 GET /api/reception/summary; expect "1か所に戻れば選択不要" "$P1" "$(jget "['place']['id']")"
+reqp $R1 $P2 POST /api/reception/charge "{\"lookupId\":\"$L10\",\"requestId\":\"$(rid)\",\"cashAmount\":400}"; check "停止した場所は使えない" 400
 
 echo "== 停止中のお客様 =="
 Q7=$(newQr $BOB); lookup $R1 "$Q7"; L7=$(jget "['lookupId']")

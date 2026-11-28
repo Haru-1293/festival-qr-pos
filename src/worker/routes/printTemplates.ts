@@ -1,3 +1,4 @@
+import { getImageCacheSeconds, imageCacheControl } from "../lib/settings";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../env";
@@ -84,7 +85,7 @@ export const printTemplateRoutes = new Hono<AppEnv>()
     return new Response(obj.body, {
       headers: {
         "content-type": TYPE[key.split(".")[1]!] ?? "application/octet-stream",
-        "cache-control": "private, max-age=86400, immutable", // キーは中身ごとに別なので、変わらない
+        "cache-control": imageCacheControl(await getImageCacheSeconds(c.env.DB), "private"), // キーは中身ごとに別なので、変わらない(時間は全体管理者の設定)
         "x-content-type-options": "nosniff",
         "content-security-policy": "default-src 'none'",
       },

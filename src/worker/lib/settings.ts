@@ -8,6 +8,7 @@ export const SETTING_KEYS = {
   expiry: "expiry",
   globalExpiry: "expiry.global",
   passwordReset: "password_reset.enabled",
+  imageCacheSeconds: "images.cache_seconds",
   publicBaseUrl: "mail.public_base_url",
 } as const;
 
@@ -47,3 +48,24 @@ export async function getOperations(db: D1Database): Promise<OperationSettings> 
 }
 
 export type { ClosingMode };
+
+/** メニュー画像などをブラウザ・エッジに覚えさせておく時間(秒)。既定は1時間、0で覚えさせない */
+export const DEFAULT_IMAGE_CACHE_SECONDS = 3600;
+export const MAX_IMAGE_CACHE_SECONDS = 31_536_000;
+let imageCacheMemo: { value: number; at: number } | null = null;
+export async function getImageCacheSeconds(db: D1Database): Promise<number> {
+  // 画像1枚ごとに設定を読まないよう、同じ isolate では30秒だけ覚えておく
+  if (imageCacheMemo && Date.now() - imageCacheMemo.at < 30_000) return imageCacheMemo.value;
+  const v = await getSetting<number>(db, SETTING_KEYS.imageCacheSeconds, DEFAULT_IMAGE_CACHE_SECONDS);
+  const value = Number.isInteger(v) && v >= 0 && v <= MAX_IMAGE_CACHE_SECONDS ? v : DEFAULT_IMAGE_CACHE_SECONDS;
+  imageCacheMemo = { value, at: Date.now() };
+  return value;
+}
+export function resetImageCacheMemo() {
+  imageCacheMemo = null;
+}
+
+/** 画像の Cache-Control。0なら毎回確認(ETag で変わっていなければ中身は送り直さない) */
+export function imageCacheControl(seconds: number, visibility: "public" | "private" = "public"): string {
+  return seconds > 0 ? `${visibility}, max-age=${seconds}, immutable` : `${visibility}, no-cache`;
+}

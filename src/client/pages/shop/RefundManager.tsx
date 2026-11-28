@@ -319,7 +319,7 @@ export function RefundManager({ shopId }: { shopId: string }) {
                           <p className="truncate font-semibold">{l.name}</p>
                           {l.components && l.components.length > 0 && (
                             <p className="text-xs text-muted-foreground">
-                              {l.components.map((c) => `${c.name}${c.quantity > 1 ? `×${c.quantity}` : ""}${c.surcharge > 0 ? `(+${c.surcharge})` : ""}`).join("、")}
+                              {l.components.map((c) => `${c.name}${c.quantity > 1 ? `×${c.quantity}` : ""}${c.surcharge !== 0 ? `(${c.surcharge > 0 ? "+" : "−"}${Math.abs(c.surcharge)})` : ""}`).join("、")}
                             </p>
                           )}
                           <p className="text-xs text-muted-foreground">

@@ -1,6 +1,6 @@
 import { Archive, ChevronDown, ChevronUp, Pause, Pencil, Play, Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import type { ProductDto, SetDto, SetInput } from "@shared/api";
+import type { ProductDto, SetDto, SetInput, SetItemInput } from "@shared/api";
 import { ErrorText, Field } from "@/components/Shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -21,8 +21,12 @@ interface SegDraft {
   required: boolean;
   pickCount: string;
   allowDuplicate: boolean;
-  items: { productId: string; surcharge: string }[];
+  items: ItemDraft[];
 }
+/** 商品の選択肢、または空項目(「ドリンクなし」など。値引きだけを表す) */
+type ItemDraft =
+  | { blank: false; productId: string; surcharge: string }
+  | { blank: true; id?: string; name: string; discount: string; image: MenuImageState };
 interface Draft {
   id: string | null;
   name: string;
@@ -61,6 +65,8 @@ export function SetManager({ shopId }: { shopId: string }) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const form = useAction();
   const row = useAction();
+  const make = useAction();
+  const [nonSale, setNonSale] = useState<{ gi: number; name: string; description: string } | null>(null);
 
   const load = useCallback(async () => {
     const [s, p] = await Promise.all([api<{ sets: SetDto[] }>(`/catalog/${shopId}/sets`), api<{ products: ProductDto[] }>(`/catalog/${shopId}/products`)]);
@@ -89,10 +95,12 @@ export function SetManager({ shopId }: { shopId: string }) {
         required: g.required,
         pickCount: String(g.pickCount),
         allowDuplicate: g.allowDuplicate,
-        items: g.items.map((i) => ({
-          productId: i.productId,
-          surcharge: String(i.surcharge),
-        })),
+        items: g.items.map(
+          (i): ItemDraft =>
+            i.blank
+              ? { blank: true, id: i.productId, name: i.name, discount: i.surcharge < 0 ? String(-i.surcharge) : "", image: imageFrom(i.imageUrl) }
+              : { blank: false, productId: i.productId, surcharge: String(i.surcharge) },
+        ),
       })),
     });
 
@@ -110,6 +118,8 @@ export function SetManager({ shopId }: { shopId: string }) {
   const save = (e: FormEvent) => {
     e.preventDefault();
     if (!draft) return;
+    const blankNames = draft.segments.flatMap((g) => g.items.filter((i) => i.blank && !(i as { name: string }).name.trim()));
+    if (blankNames.length > 0) return void form.run(async () => { throw new Error("空項目の名前を入力してください"); });
     const body: SetInput = {
       name: draft.name,
       price: Number(draft.price || 0),
@@ -122,13 +132,22 @@ export function SetManager({ shopId }: { shopId: string }) {
         required: g.required,
         pickCount: Number(g.pickCount || 1),
         allowDuplicate: g.allowDuplicate,
-        items: g.items.map((i) => ({
-          productId: i.productId,
-          surcharge: Number(i.surcharge || 0),
-        })),
+        items: [],
       })),
     } as SetInput;
     void form.run(async () => {
+      // 空項目の画像は、保存の直前にアップロードする
+      for (let gi = 0; gi < draft.segments.length; gi++) {
+        const items: SetItemInput[] = [];
+        for (const i of draft.segments[gi].items) {
+          if (!i.blank) items.push({ productId: i.productId, surcharge: Number(i.surcharge || 0) });
+          else {
+            const k = await resolveImageKey(shopId, i.image);
+            items.push({ blank: true, ...(i.id ? { id: i.id } : {}), name: i.name.trim(), discount: Number(i.discount || 0), ...(k !== undefined ? { imageKey: k } : {}) });
+          }
+        }
+        body.segments[gi].items = items;
+      }
       const imageKey = await resolveImageKey(shopId, draft.image);
       if (imageKey !== undefined) body.imageKey = imageKey;
       if (draft.id)
@@ -139,6 +158,21 @@ export function SetManager({ shopId }: { shopId: string }) {
       else await api(`/catalog/${shopId}/sets`, { body });
       setDraft(null);
       await load();
+    });
+  };
+
+  // セット限定の非売品(単品では売らない商品)をその場で作り、この内訳に入れる
+  const createNonSale = () => {
+    if (!nonSale) return;
+    const { gi, name } = nonSale;
+    void make.run(async () => {
+      const r = await api<{ id: string }>(`/catalog/${shopId}/products`, {
+        body: { name: name.trim(), price: null, description: nonSale.description.trim() || null, saleMode: "SET_ONLY", discountable: false, sortOrder: 0, tagIds: [], trackStock: false },
+      });
+      const p = await api<{ products: ProductDto[] }>(`/catalog/${shopId}/products`);
+      setProducts(p.products);
+      patchSeg(gi, (x) => ({ ...x, items: [...x.items, { blank: false, productId: r.id, surcharge: "0" }] }));
+      setNonSale(null);
     });
   };
 
@@ -262,46 +296,65 @@ export function SetManager({ shopId }: { shopId: string }) {
                     </label>
                   </div>
                   <div className="flex flex-col gap-1.5">
-                    {g.items.map((it, ii) => (
-                      <div key={it.productId} className="flex items-center gap-2">
-                        <span className="min-w-0 flex-1 truncate text-sm font-semibold">{usable.find((p) => p.id === it.productId)?.name ?? "(使えない商品)"}</span>
-                        <span className="text-xs text-muted-foreground">+</span>
-                        <Input
-                          className="h-10 w-20"
-                          inputMode="numeric"
-                          aria-label="追加料金"
-                          value={it.surcharge}
-                          onChange={(e) =>
-                            patchSeg(gi, (x) => ({
-                              ...x,
-                              items: x.items.map((y, k) => (k === ii ? { ...y, surcharge: digits(e.target.value) } : y)),
-                            }))
-                          }
-                        />
-                        <span className="text-xs text-muted-foreground">円</span>
-                        <Button
-                          type="button"
-                          size="icon"
-                          variant="ghost"
-                          aria-label="外す"
-                          onClick={() =>
-                            patchSeg(gi, (x) => ({
-                              ...x,
-                              items: x.items.filter((_, k) => k !== ii),
-                            }))
-                          }
-                        >
-                          <Trash2 />
-                        </Button>
-                      </div>
-                    ))}
+                    {g.items.map((it, ii) =>
+                      it.blank ? (
+                        <div key={it.id ?? `new${ii}`} className="flex flex-col gap-2 rounded-lg border border-dashed border-border p-2" role="group" aria-label="空項目">
+                          <div className="flex items-center gap-2">
+                            <Badge variant="muted">空項目</Badge>
+                            <Input
+                              className="h-10 min-w-0 flex-1"
+                              aria-label="空項目の名前"
+                              placeholder="名前(例: ドリンクなし)"
+                              maxLength={30}
+                              value={it.name}
+                              onChange={(e) => patchSeg(gi, (x) => ({ ...x, items: x.items.map((y, k) => (k === ii ? { ...y, name: e.target.value } : y)) as ItemDraft[] }))}
+                            />
+                            <Button type="button" size="icon" variant="ghost" aria-label="外す" onClick={() => patchSeg(gi, (x) => ({ ...x, items: x.items.filter((_, k) => k !== ii) }))}>
+                              <Trash2 />
+                            </Button>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs text-muted-foreground">値引き −</span>
+                            <Input
+                              className="h-10 w-24"
+                              inputMode="numeric"
+                              aria-label="値引き額"
+                              placeholder="空欄で0"
+                              value={it.discount}
+                              onChange={(e) => patchSeg(gi, (x) => ({ ...x, items: x.items.map((y, k) => (k === ii ? { ...y, discount: digits(e.target.value) } : y)) as ItemDraft[] }))}
+                            />
+                            <span className="text-xs text-muted-foreground">円</span>
+                          </div>
+                          <MenuImagePicker value={it.image} onChange={(image) => patchSeg(gi, (x) => ({ ...x, items: x.items.map((y, k) => (k === ii ? { ...y, image } : y)) as ItemDraft[] }))} />
+                        </div>
+                      ) : (
+                        <div key={it.productId} className="flex items-center gap-2">
+                          <span className="min-w-0 flex-1 truncate text-sm font-semibold">
+                            {usable.find((p) => p.id === it.productId)?.name ?? "(使えない商品)"}
+                            {usable.find((p) => p.id === it.productId)?.saleMode === "SET_ONLY" && <Badge variant="muted" className="ml-1.5">非売品</Badge>}
+                          </span>
+                          <span className="text-xs text-muted-foreground">+</span>
+                          <Input
+                            className="h-10 w-20"
+                            inputMode="numeric"
+                            aria-label="追加料金"
+                            value={it.surcharge}
+                            onChange={(e) => patchSeg(gi, (x) => ({ ...x, items: x.items.map((y, k) => (k === ii ? { ...y, surcharge: digits(e.target.value) } : y)) as ItemDraft[] }))}
+                          />
+                          <span className="text-xs text-muted-foreground">円</span>
+                          <Button type="button" size="icon" variant="ghost" aria-label="外す" onClick={() => patchSeg(gi, (x) => ({ ...x, items: x.items.filter((_, k) => k !== ii) }))}>
+                            <Trash2 />
+                          </Button>
+                        </div>
+                      ),
+                    )}
                     <Select
                       value=""
                       onValueChange={(pid) => {
                         if (pid)
                           patchSeg(gi, (x) => ({
                             ...x,
-                            items: [...x.items, { productId: pid, surcharge: "0" }],
+                            items: [...x.items, { blank: false, productId: pid, surcharge: "0" }],
                           }));
                       }}
                     >
@@ -310,7 +363,7 @@ export function SetManager({ shopId }: { shopId: string }) {
                       </SelectTrigger>
                       <SelectContent>
                         {usable
-                          .filter((p) => !g.items.some((i) => i.productId === p.id))
+                          .filter((p) => !g.items.some((i) => !i.blank && i.productId === p.id))
                           .map((p) => (
                             <SelectItem key={p.id} value={p.id}>
                               {p.name}
@@ -318,6 +371,19 @@ export function SetManager({ shopId }: { shopId: string }) {
                           ))}
                       </SelectContent>
                     </Select>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => patchSeg(gi, (x) => ({ ...x, items: [...x.items, { blank: true, name: "", discount: "", image: imageFrom(null) }] }))}
+                      >
+                        <Plus className="!size-4" /> 空項目(値引き)を追加
+                      </Button>
+                      <Button type="button" size="sm" variant="outline" onClick={() => setNonSale({ gi, name: "", description: "" })}>
+                        <Plus className="!size-4" /> セット限定の非売品を作って追加
+                      </Button>
+                    </div>
                   </div>
                 </div>
               ))}
@@ -336,6 +402,22 @@ export function SetManager({ shopId }: { shopId: string }) {
               </Button>
             </div>
 
+            {nonSale && (
+              <div className="flex flex-col gap-2 rounded-xl border-2 border-primary p-3" role="group" aria-label="非売品を作る">
+                <p className="text-sm font-bold">セット限定の非売品を作る</p>
+                <p className="text-xs text-muted-foreground">単品では売らず、このセットの内訳としてだけ選べます(商品一覧にも「セット限定」で載ります)。</p>
+                <Input aria-label="非売品の名前" placeholder="名前(例: ステッカー)" maxLength={60} value={nonSale.name} onChange={(e) => setNonSale({ ...nonSale, name: e.target.value })} />
+                <ErrorText message={make.error} />
+                <div className="flex gap-2">
+                  <Button type="button" className="flex-1" disabled={make.pending || !nonSale.name.trim()} onClick={createNonSale}>
+                    作って内訳に追加
+                  </Button>
+                  <Button type="button" variant="outline" onClick={() => setNonSale(null)}>
+                    やめる
+                  </Button>
+                </div>
+              </div>
+            )}
             <ErrorText message={form.error} />
             <div className="flex gap-2">
               <Button type="submit" disabled={form.pending} className="flex-1">

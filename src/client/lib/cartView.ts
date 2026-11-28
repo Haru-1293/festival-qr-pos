@@ -31,7 +31,7 @@ export function viewCartLine(l: CartLine, products: ProductDto[], sets: SetDto[]
         }
         sur += it.surcharge;
         if (it.disabled) problem ??= `${it.name} は選べません`;
-        details.push(`${g.name}: ${it.name}${it.surcharge > 0 ? `(+${it.surcharge})` : ""}`);
+        details.push(`${g.name}: ${it.name}${it.surcharge !== 0 ? `(${it.surcharge > 0 ? "+" : "−"}${Math.abs(it.surcharge)})` : ""}`);
       }
     }
     return { name: s.name, unit: s.salePrice + sur, listUnit: s.price + sur, details, problem };

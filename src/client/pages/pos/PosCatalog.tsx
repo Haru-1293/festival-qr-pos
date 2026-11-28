@@ -185,7 +185,7 @@ export function PosCatalog({ shopId }: { shopId: string }) {
                 </button>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {!st.available && <Badge variant="destructive">{st.unavailableReason === "NO_OPTIONS" ? "売り切れ(内訳なし)" : "売り切れ"}</Badge>}
-                  {st.segments.some((g) => g.items.some((i) => i.surcharge > 0)) && <Badge variant="muted">追加料金あり</Badge>}
+                  {st.segments.some((g) => g.items.some((i) => i.surcharge !== 0)) && <Badge variant="muted">追加料金・値引きあり</Badge>}
                 </div>
                 {manage && (st.manualSoldOut ? (
                   <Button size="sm" variant="outline" onClick={() => setSetSoldOut(st, false)} disabled={toggle.pending}>

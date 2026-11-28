@@ -14,11 +14,21 @@ interface Props {
 /** セットの内訳を選ぶ画面(下から出るシート)。必須の内訳がすべて選ばれるまで追加できない */
 export function SetPicker({ set, onAdd, onClose }: Props) {
   const { money } = useAuth();
-  const [picks, setPicks] = useState<Record<string, string[]>>({});
+  // 必須で、選べるものが1つだけの内訳は、押さなくても選ばれた状態にする(外せない)
+  const locked = useMemo(() => {
+    const m: Record<string, string[]> = {};
+    for (const g of set.segments) {
+      const ok = g.items.filter((i) => !i.disabled);
+      if (g.required && ok.length === 1 && (g.pickCount === 1 || g.allowDuplicate)) m[g.id] = Array(g.pickCount).fill(ok[0].productId);
+    }
+    return m;
+  }, [set]);
+  const [picks, setPicks] = useState<Record<string, string[]>>(locked);
   const [qty, setQty] = useState(1);
 
   const toggle = (segId: string, pid: string, count: number, dup: boolean) =>
     setPicks((cur) => {
+      if (locked[segId]) return cur;
       const arr = cur[segId] ?? [];
       if (count === 1) return { ...cur, [segId]: arr[0] === pid ? [] : [pid] }; // 1つ選ぶ内訳は、押し直すと選び直し/解除
       if (dup) return { ...cur, [segId]: arr.length < count ? [...arr, pid] : arr }; // 重複可は押すたびに追加
@@ -39,6 +49,7 @@ export function SetPicker({ set, onAdd, onClose }: Props) {
 
   const unit = set.salePrice + state.surcharge;
   const ok = state.missing.length === 0 && Object.values(picks).some((a) => a.length > 0);
+  const touched = Object.entries(picks).some(([id, a]) => a.length > 0 && !locked[id]);
 
   return (
     <div className="fixed inset-0 z-50 flex items-end bg-black/40" role="dialog" aria-modal="true" aria-label={`${set.name}の内訳を選ぶ`}>
@@ -64,7 +75,7 @@ export function SetPicker({ set, onAdd, onClose }: Props) {
                 <p className="mb-1.5 text-sm font-bold">
                   {g.name}
                   <span className="ml-2 text-xs font-medium text-muted-foreground">
-                    {g.required ? "必須" : "お好みで"}・{g.pickCount}つ選ぶ{g.pickCount > 1 ? `(${arr.length}/${g.pickCount})` : ""}
+                    {g.required ? "必須" : "任意"}・{g.pickCount}つ選ぶ{g.pickCount > 1 ? `(${arr.length}/${g.pickCount})` : ""}
                   </span>
                 </p>
                 <div className="grid grid-cols-2 gap-2">
@@ -82,18 +93,19 @@ export function SetPicker({ set, onAdd, onClose }: Props) {
                           n > 0 ? "border-primary bg-secondary" : "border-border bg-card",
                         )}
                       >
+                        {i.imageUrl && <img src={i.imageUrl} alt="" width={40} height={40} loading="lazy" className="mb-1 size-10 rounded-md bg-muted object-cover" />}
                         <span className="flex w-full items-center justify-between gap-1">
                           <span className="line-clamp-2">{i.name}</span>
                           {n > 0 && g.pickCount > 1 && <span className="rounded-full bg-primary px-1.5 text-xs text-primary-foreground">×{n}</span>}
                         </span>
                         <span className="text-xs font-medium text-muted-foreground">
-                          {i.disabled ? "売り切れ" : i.surcharge > 0 ? `+${money(i.surcharge)}` : "追加料金なし"}
+                          {i.disabled ? "売り切れ" : i.surcharge > 0 ? `+${money(i.surcharge)}` : i.surcharge < 0 ? `−${money(-i.surcharge)}` : i.blank ? "" : "追加料金なし"}
                         </span>
                       </button>
                     );
                   })}
                 </div>
-                {g.pickCount > 1 && arr.length > 0 && (
+                {g.pickCount > 1 && arr.length > 0 && !locked[g.id] && (
                   <button className="mt-1 text-xs text-muted-foreground underline" onClick={() => setPicks((c) => ({ ...c, [g.id]: [] }))}>
                     選び直す
                   </button>
@@ -115,7 +127,7 @@ export function SetPicker({ set, onAdd, onClose }: Props) {
             </div>
             <p className="text-2xl font-extrabold tracking-tight">{money(unit * qty)}</p>
           </div>
-          {state.missing.length > 0 && Object.values(picks).some((a) => a.length > 0) && (
+          {state.missing.length > 0 && touched && (
             <p className="text-xs font-semibold text-destructive">「{state.missing.join("」「")}」を選んでください</p>
           )}
           <Button size="lg" disabled={!ok} onClick={() => onAdd(picks, qty)}>

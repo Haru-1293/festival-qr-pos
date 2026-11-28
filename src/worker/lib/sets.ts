@@ -23,19 +23,23 @@ interface SegRow {
   sort_order: number;
 }
 interface ItemRow {
+  item_id: string;
   segment_id: string;
-  product_id: string;
+  product_id: string | null;
+  label: string | null;
+  image_key: string | null;
   surcharge: number;
-  name: string;
-  p_status: string;
-  sale_mode: string;
-  manual_sold_out: number;
-  track_stock: number;
+  name: string | null;
+  p_status: string | null;
+  sale_mode: string | null;
+  manual_sold_out: number | null;
+  track_stock: number | null;
   stock_qty: number | null;
 }
 
 /** セットの選択肢として選べない理由(販売停止・アーカイブ・単品専用は「対象外」、売り切れ・在庫なしは無効表示) */
 function itemState(r: ItemRow): Pick<SetItemDto, "disabled" | "disabledReason"> {
+  if (r.product_id === null) return { disabled: false, disabledReason: null };
   if (r.p_status !== "ACTIVE" || r.sale_mode === "SINGLE_ONLY") return { disabled: true, disabledReason: "UNAVAILABLE" };
   if (r.manual_sold_out === 1) return { disabled: true, disabledReason: "SOLD_OUT" };
   if (r.track_stock === 1 && (r.stock_qty ?? 0) <= 0) return { disabled: true, disabledReason: "STOCK" };
@@ -80,9 +84,9 @@ export async function loadSets(
       .all<SegRow>(),
     db
       .prepare(
-        `SELECT i.segment_id, i.product_id, i.surcharge, p.name, p.status AS p_status, p.sale_mode, p.manual_sold_out, p.track_stock, p.stock_qty
-           FROM set_segment_items i JOIN set_segments g ON g.id = i.segment_id JOIN sets s ON s.id = g.set_id JOIN products p ON p.id = i.product_id
-          WHERE s.shop_id = ? ORDER BY i.sort_order, p.name`,
+        `SELECT i.id AS item_id, i.segment_id, i.product_id, i.label, i.image_key, i.surcharge, p.name, p.status AS p_status, p.sale_mode, p.manual_sold_out, p.track_stock, p.stock_qty
+           FROM set_segment_items i JOIN set_segments g ON g.id = i.segment_id JOIN sets s ON s.id = g.set_id LEFT JOIN products p ON p.id = i.product_id
+          WHERE s.shop_id = ? ORDER BY i.sort_order, i.rowid`,
       )
       .bind(shopId)
       .all<ItemRow>(),
@@ -90,7 +94,11 @@ export async function loadSets(
   const itemsBy = new Map<string, SetItemDto[]>();
   for (const r of items) {
     const list = itemsBy.get(r.segment_id) ?? [];
-    list.push({ productId: r.product_id, name: r.name, surcharge: r.surcharge, stockQty: r.track_stock === 1 ? r.stock_qty : null, ...itemState(r) });
+    list.push(
+      r.product_id === null
+        ? { productId: r.item_id, blank: true, imageUrl: menuImageUrl(r.image_key), name: r.label ?? "", surcharge: r.surcharge, stockQty: null, ...itemState(r) }
+        : { productId: r.product_id, blank: false, imageUrl: null, name: r.name ?? "", surcharge: r.surcharge, stockQty: r.track_stock === 1 ? r.stock_qty : null, ...itemState(r) },
+    );
     itemsBy.set(r.segment_id, list);
   }
   const segsBy = new Map<string, SetSegmentDto[]>();

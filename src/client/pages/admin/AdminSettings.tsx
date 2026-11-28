@@ -64,6 +64,59 @@ function EmergencyCard() {
   );
 }
 
+/** メニュー画像などのキャッシュ時間。既定1時間、0で覚えさせない */
+function ImageCacheCard() {
+  const [value, setValue] = useState("3600");
+  const [unit, setUnit] = useState<"60" | "3600" | "1">("3600");
+  const [note, setNote] = useState<string | null>(null);
+  const act = useAction();
+  useEffect(() => {
+    api<{ seconds: number }>("/admin/settings/image-cache")
+      .then((r) => {
+        const u = r.seconds > 0 && r.seconds % 3600 === 0 ? "3600" : r.seconds > 0 && r.seconds % 60 === 0 ? "60" : r.seconds > 0 ? "1" : "3600";
+        setUnit(u);
+        setValue(String(r.seconds / Number(u)));
+      })
+      .catch(() => undefined);
+  }, []);
+  const seconds = Number(value || "0") * Number(unit);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>画像のキャッシュ時間</CardTitle>
+        <CardDescription>メニュー画像などを、お客様の端末とCloudflareに覚えさせておく時間です。長いほど読み込みが速く、通信も少なくなります。0にすると覚えさせません(毎回確認し、変わっていなければ送り直しません)。画像を差し替えるとファイル名が変わるので、長くしても古い画像は表示されません。既定は1時間です。</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form
+          className="flex flex-wrap items-end gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void act.run(async () => {
+              await api("/admin/settings/image-cache", { method: "PUT", body: { seconds } });
+              setNote("保存しました(反映まで最大30秒ほどかかります)");
+            });
+          }}
+        >
+          <Input className="w-28" inputMode="numeric" value={value} onChange={(e) => setValue(e.target.value.replace(/\D/g, ""))} aria-label="キャッシュ時間" />
+          <select className="h-10 rounded-lg border border-input bg-card px-2 text-sm" value={unit} onChange={(e) => setUnit(e.target.value as "60" | "3600" | "1")} aria-label="単位">
+            <option value="1">秒</option>
+            <option value="60">分</option>
+            <option value="3600">時間</option>
+          </select>
+          <Button type="submit" disabled={act.pending}>
+            保存
+          </Button>
+          <Button type="button" variant="ghost" onClick={() => { setUnit("3600"); setValue("1"); }}>
+            既定(1時間)に戻す
+          </Button>
+        </form>
+        <ErrorText message={act.error} />
+        {note && <p className="mt-2 text-sm font-medium text-secondary-foreground">{note}</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function AdminSettings() {
   const { refresh, settings } = useAuth();
   const [c, setC] = useState<CurrencySettings>(settings.currency);
@@ -137,6 +190,7 @@ export function AdminSettings() {
   return (
     <div className="grid gap-4 md:grid-cols-2">
       <EmergencyCard />
+      <ImageCacheCard />
       <GlobalExpiryCards />
       <Card>
         <CardHeader>

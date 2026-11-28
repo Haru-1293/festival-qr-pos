@@ -33,7 +33,22 @@ const setSchema = z.object({
         required: z.boolean(),
         pickCount: z.number().int().min(1, "選ぶ数は1以上にしてください").max(10, "選ぶ数は10までです"),
         allowDuplicate: z.boolean(),
-        items: z.array(z.object({ productId: id26, surcharge: yen })).min(1, "各内訳に商品を1つ以上入れてください").max(40),
+        items: z
+          .array(
+            z.union([
+              z.object({ productId: id26, surcharge: yen }),
+              // 空項目: 名前(必須)・値引き額(空欄は0)・画像(任意)。商品ではないので在庫は関係しない
+              z.object({
+                blank: z.literal(true),
+                id: id26.optional(),
+                name: z.string().trim().min(1, "空項目の名前を入力してください").max(30, "空項目の名前は30文字以内にしてください"),
+                discount: yen.default(0),
+                imageKey: menuImageKeySchema.nullable().optional(),
+              }),
+            ]),
+          )
+          .min(1, "各内訳に選択肢を1つ以上入れてください")
+          .max(40),
       }),
     )
     .min(1, "内訳を1つ以上作ってください")
@@ -42,8 +57,21 @@ const setSchema = z.object({
 type SetBody = z.infer<typeof setSchema>;
 
 /** 内訳の商品が自店舗のもので、セットに入れられる(単品専用・アーカイブ済みでない)ことを確かめる */
-async function assertSegments(db: D1Database, shopId: string, b: SetBody) {
-  const ids = [...new Set(b.segments.flatMap((g) => g.items.map((i) => i.productId)))];
+async function assertSegments(env: AppEnv["Bindings"], shopId: string, b: SetBody, existingBlankIds: Set<string> = new Set()) {
+  const db = env.DB;
+  const ids = [...new Set(b.segments.flatMap((g) => g.items.flatMap((i) => ("blank" in i ? [] : [i.productId]))))];
+  for (const g of b.segments) {
+    const names = new Set<string>();
+    for (const i of g.items) {
+      if (!("blank" in i)) continue;
+      if (i.discount > b.price) throw badRequest(`「${i.name}」の値引き(${i.discount}円)がセット価格(${b.price}円)を超えています`);
+      if (names.has(i.name)) throw badRequest(`「${g.name}」に同じ名前の空項目があります`);
+      names.add(i.name);
+      if (i.id && !existingBlankIds.has(i.id)) throw badRequest("このセットの空項目ではありません");
+      await assertMenuImage(env, i.imageKey);
+    }
+  }
+  if (ids.length === 0) return;
   const { results } = await db
     .prepare(`SELECT id, name, sale_mode, status FROM products WHERE shop_id = ? AND id IN (${ids.map(() => "?").join(",")})`)
     .bind(shopId, ...ids)
@@ -52,6 +80,7 @@ async function assertSegments(db: D1Database, shopId: string, b: SetBody) {
   for (const g of b.segments) {
     const seen = new Set<string>();
     for (const i of g.items) {
+      if ("blank" in i) continue;
       const p = byId.get(i.productId);
       if (!p) throw badRequest("存在しない商品が含まれています");
       if (p.status === "ARCHIVED") throw badRequest(`${p.name} はアーカイブ済みのため入れられません`);
@@ -84,7 +113,7 @@ export const setRoutes = new Hono<AppEnv>()
     assertShopAccess(auth, shopId);
     const b = c.req.valid("json");
     const db = c.env.DB;
-    await assertSegments(db, shopId, b);
+    await assertSegments(c.env, shopId, b);
     await assertMenuImage(c.env, b.imageKey);
     const id = newId();
     const now = Date.now();
@@ -114,7 +143,11 @@ export const setRoutes = new Hono<AppEnv>()
       .bind(setId, shopId)
       .first<{ name: string; price: number; image_key: string | null }>();
     if (!cur) throw notFound("セットが見つかりません");
-    await assertSegments(db, shopId, b);
+    const { results: oldBlanks } = await db
+      .prepare("SELECT i.id, i.image_key FROM set_segment_items i JOIN set_segments g ON g.id = i.segment_id WHERE g.set_id = ? AND i.product_id IS NULL")
+      .bind(setId)
+      .all<{ id: string; image_key: string | null }>();
+    await assertSegments(c.env, shopId, b, new Set(oldBlanks.map((r) => r.id)));
     await assertMenuImage(c.env, b.imageKey);
     const nextImage = b.imageKey === undefined ? cur.image_key : b.imageKey;
     const { results: old } = await db.prepare("SELECT id FROM set_segments WHERE set_id = ?").bind(setId).all<{ id: string }>();
@@ -137,6 +170,7 @@ export const setRoutes = new Hono<AppEnv>()
       }),
     ]);
     if (cur.image_key && cur.image_key !== nextImage) c.executionCtx.waitUntil(dropMenuImageIfUnused(c.env, cur.image_key));
+    for (const r of oldBlanks) if (r.image_key) c.executionCtx.waitUntil(dropMenuImageIfUnused(c.env, r.image_key));
     return c.json({ ok: true });
   })
 
@@ -182,7 +216,13 @@ function segmentStmts(db: D1Database, setId: string, b: SetBody, old: string[]):
     }
     g.items.forEach((i, ii) =>
       stmts.push(
-        db.prepare("INSERT INTO set_segment_items (segment_id, product_id, surcharge, sort_order) VALUES (?, ?, ?, ?)").bind(sid, i.productId, i.surcharge, ii),
+        "blank" in i
+          ? db
+              .prepare("INSERT INTO set_segment_items (id, segment_id, product_id, label, image_key, surcharge, sort_order) VALUES (?, ?, NULL, ?, ?, ?, ?)")
+              .bind(i.id ?? newId(), sid, i.name, i.imageKey ?? null, -i.discount, ii)
+          : db
+              .prepare("INSERT INTO set_segment_items (id, segment_id, product_id, surcharge, sort_order) VALUES (?, ?, ?, ?, ?)")
+              .bind(newId(), sid, i.productId, i.surcharge, ii),
       ),
     );
   });

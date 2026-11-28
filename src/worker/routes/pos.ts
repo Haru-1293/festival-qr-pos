@@ -397,11 +397,14 @@ export const posRoutes = new Hono<AppEnv>()
         } else {
           guards.push({
             sql: `EXISTS (SELECT 1 FROM sets s WHERE s.id = ? AND s.shop_id = ? AND s.status = 'ACTIVE' AND s.manual_sold_out = 0 AND s.price = ? AND s.discountable = ?)`,
-            args: [l.productId, shopId, l.listUnitPrice, l.discountable ? 1 : 0],
+            args: [l.productId, shopId, l.listUnitPrice + (l.blankDiscount ?? 0), l.discountable ? 1 : 0],
           });
           for (const r of l.pickRows ?? []) {
             guards.push({
-              sql: `EXISTS (SELECT 1 FROM set_segment_items i JOIN set_segments g ON g.id = i.segment_id
+              sql: r.blank
+                ? `EXISTS (SELECT 1 FROM set_segment_items i JOIN set_segments g ON g.id = i.segment_id
+                     WHERE g.set_id = ? AND i.segment_id = ? AND i.product_id IS NULL AND i.id = ? AND i.surcharge = ?)`
+                : `EXISTS (SELECT 1 FROM set_segment_items i JOIN set_segments g ON g.id = i.segment_id
                      WHERE g.set_id = ? AND i.segment_id = ? AND i.product_id = ? AND i.surcharge = ?)`,
               args: [l.productId, r.segmentId, r.productId, r.surcharge],
             });
@@ -530,7 +533,7 @@ export const posRoutes = new Hono<AppEnv>()
                 `INSERT INTO order_line_components (id, order_line_id, segment_name_snapshot, product_id, name_snapshot, quantity, surcharge)
                  SELECT ?, ?, ?, ?, ?, ?, ? WHERE ${orderExists}`,
               )
-              .bind(newId(now), lineId, r.segmentName, r.productId, r.name, r.count * l.quantity, r.surcharge, orderId),
+              .bind(newId(now), lineId, r.segmentName, r.blank ? null : r.productId, r.name, r.count * l.quantity, r.surcharge, orderId),
           );
         }
         // セットの原価 = 内訳商品の原価の合計(1つでも原価が未入力なら不明のまま)

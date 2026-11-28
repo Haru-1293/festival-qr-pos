@@ -1,3 +1,4 @@
+import { getCurrency } from "../lib/settings";
 import { Hono } from "hono";
 import { z } from "zod";
 import { AUDIT_CATEGORIES, type AuditEntryDto, type GrossProfit, SalesReport, ShopOrderRow, ShopSalesSummary, TimeSeriesPoint } from "@shared/api";
@@ -72,18 +73,21 @@ async function grossByShop(db: D1Database, from: number, to: number, shopId?: st
     .all<{ shop_id: string; sales: number; cost: number }>();
   return new Map(results.map((r) => [r.shop_id, { sales: r.sales, cost: r.cost }]));
 }
-function grossOf(g: { sales: number; cost: number } | undefined, netSales: number): GrossProfit | null {
+/** 原価は円で入力する。売上(ポイント)は 1ポイントあたりの円(rate)で円にそろえて、粗利を円で出す */
+function grossOf(g: { sales: number; cost: number } | undefined, netSales: number, rate: number): GrossProfit | null {
   if (!g) return null;
+  const salesYen = g.sales * rate;
   return {
-    sales: g.sales,
+    sales: salesYen,
     cost: g.cost,
-    profit: g.sales - g.cost,
-    margin: g.sales > 0 ? Math.round(((g.sales - g.cost) / g.sales) * 1000) / 10 : null,
+    profit: salesYen - g.cost,
+    margin: salesYen > 0 ? Math.round(((salesYen - g.cost) / salesYen) * 1000) / 10 : null,
     coverage: netSales > 0 ? Math.min(100, Math.round((g.sales / netSales) * 1000) / 10) : null,
   };
 }
 
 async function salesReport(db: D1Database, from: number, to: number): Promise<SalesReport> {
+  const rate = (await getCurrency(db)).yenPerUnit;
   const [shops, discs, gross] = await Promise.all([
     db
       .prepare(
@@ -114,7 +118,7 @@ async function salesReport(db: D1Database, from: number, to: number): Promise<Sa
     paidTotal: r.paid_total,
     refundedTotal: r.refunded_total,
     netSales: r.paid_total - r.refunded_total,
-    gross: grossOf(gross.get(r.shop_id), r.paid_total - r.refunded_total),
+    gross: grossOf(gross.get(r.shop_id), r.paid_total - r.refunded_total, rate),
   }));
   let gs = 0;
   let gc = 0;
@@ -129,7 +133,7 @@ async function salesReport(db: D1Database, from: number, to: number): Promise<Sa
     from,
     to,
     shops: rows,
-    totals: { orders: sum("orders"), subtotal: sum("subtotal"), discountTotal: sum("discountTotal"), paidTotal: sum("paidTotal"), refundedTotal: sum("refundedTotal"), netSales: sum("netSales"), gross: grossOf(any ? { sales: gs, cost: gc } : undefined, sum("netSales")) },
+    totals: { orders: sum("orders"), subtotal: sum("subtotal"), discountTotal: sum("discountTotal"), paidTotal: sum("paidTotal"), refundedTotal: sum("refundedTotal"), netSales: sum("netSales"), gross: grossOf(any ? { sales: gs, cost: gc } : undefined, sum("netSales"), rate) },
     discounts: discs.results.map((d) => ({ kind: d.kind, name: d.name, count: d.n, amount: d.amount })),
   };
 }
@@ -237,7 +241,7 @@ export const reportRoutes = new Hono<AppEnv>()
         paidTotal: head.paid_total,
         refundedTotal: head.refunded_total,
         netSales: head.paid_total - head.refunded_total,
-        gross: grossOf(gross.get(shopId), head.paid_total - head.refunded_total),
+        gross: grossOf(gross.get(shopId), head.paid_total - head.refunded_total, (await getCurrency(db)).yenPerUnit),
       },
       discounts: discs.results.map((d) => ({ kind: d.kind, name: d.name, count: d.n, amount: d.amount })),
       bySource: src.results.map((r) => ({ source: r.source === "CARD" ? "CARD" : "PHONE", orders: r.orders, paid: r.paid })),
@@ -394,6 +398,7 @@ async function auditRows(db: D1Database, o: Partial<AuditFilter> & { order?: "de
 }
 
 async function productRows(db: D1Database, shopId: string, from: number, to: number) {
+  const rate = (await getCurrency(db)).yenPerUnit;
   const { results } = await db
     .prepare(
       `SELECT l.name_snapshot AS name, l.kind, SUM(l.quantity) AS qty, SUM(l.line_subtotal) AS gross, SUM(l.discount_allocated) AS disc, SUM(l.line_paid) AS paid,
@@ -404,5 +409,5 @@ async function productRows(db: D1Database, shopId: string, from: number, to: num
     )
     .bind(shopId, from, to)
     .all<{ name: string; kind: "PRODUCT" | "SET"; qty: number; gross: number; disc: number; paid: number; cost_sales: number | null; cost: number | null }>();
-  return results.map((r) => ({ name: r.name, kind: r.kind, quantity: r.qty, gross: r.gross, discount: r.disc, paid: r.paid, costSales: r.cost_sales, cost: r.cost }));
+  return results.map((r) => ({ name: r.name, kind: r.kind, quantity: r.qty, gross: r.gross, discount: r.disc, paid: r.paid, costSales: r.cost_sales === null ? null : r.cost_sales * rate, cost: r.cost }));
 }
