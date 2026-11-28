@@ -37,6 +37,7 @@ import { useOnline } from "@/lib/useOnline";
 import { ForgotPasswordPage, PortalLoginPage, RegisterPage, ResetPasswordPage, SetupPage } from "@/pages/AuthPages";
 
 import { LandingPage } from "@/pages/public/Landing";
+import { PublicMenuPage } from "@/pages/public/PublicMenu";
 
 const AdminCash = lazy(() => import("@/pages/admin/AdminCash").then((m) => ({ default: m.AdminCash })));
 const AdminRefunds = lazy(() => import("@/pages/admin/AdminRefunds").then((m) => ({ default: m.AdminRefunds })));
@@ -191,6 +192,8 @@ export default function App() {
             <Routes>
               {/* 訪問者・お客様 */}
               <Route path="/" element={<LandingPage />} />
+              <Route path="/menu" element={<PublicMenuPage />} />
+              <Route path="/menu/:shopId" element={<PublicMenuPage />} />
               <Route path="/login" element={<PortalLoginPage portal="customer" />} />
               <Route path="/register" element={<RegisterPage />} />
               <Route path="/forgot-password" element={<ForgotPasswordPage />} />

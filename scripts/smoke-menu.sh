@@ -121,6 +121,19 @@ req $ANON GET /api/public/shops; expect "公開の店舗一覧に紹介文" "看
 場所: 3年A組" "$(python3 -I -c "import json;d=json.load(open('$TMP/body'));print([s for s in d['shops'] if s['id']=='$SA'][0]['description'])")"
 req $MGR PUT /api/shops/$SA/description '{"description":""}'; check "空にして消す" 200
 req $ANON GET /api/public/shops; expect "空は null" None "$(python3 -I -c "import json;d=json.load(open('$TMP/body'));print([s for s in d['shops'] if s['id']=='$SA'][0]['description'])")"
+echo "== 店舗の場所 =="
+publoc() { req $ANON GET /api/public/shops; python3 -I -c "import json;d=json.load(open('$TMP/body'));print([s for s in d['shops'] if s['id']=='$SA'][0]['location'])"; }
+expect "場所の初期値は null" None "$(publoc)"
+req $MGR PUT /api/shops/$SA/description '{"description":"","location":"3年A組・中庭テント"}'; check "場所を保存" 200
+req $MGR GET /api/shops/$SA/description; expect "場所を取得" "3年A組・中庭テント" "$(jget "['location']")"
+expect "公開の店舗一覧に場所(ログイン不要)" "3年A組・中庭テント" "$(publoc)"
+req $MGR PUT /api/shops/$SA/description '{"description":"紹介だけ更新"}'; check "場所を省略した更新" 200
+expect "場所は変わらない" "3年A組・中庭テント" "$(publoc)"
+req $MGR PUT /api/shops/$SA/description "{\"description\":\"\",\"location\":\"$(python3 -c 'print("あ"*61)')\"}"; check "61文字の場所は不可" 400
+req $CLERK PUT /api/shops/$SA/description '{"description":"","location":"x"}'; check "店員は場所を変えられない" 403
+req $MGR PUT /api/shops/$SA/description '{"description":"","location":""}'; check "空にして消す" 200; expect "場所は null" None "$(publoc)"
+curl -s -o /dev/null -w '%{http_code}' $BASE/menu > $TMP/code; check "メニューページはログイン不要で開ける" 200
+curl -s -o /dev/null -w '%{http_code}' $BASE/menu/$SA > $TMP/code; check "店舗ごとのメニューページ" 200
 
 echo "== メニューの説明(500文字・改行) =="
 D500=$(python3 -c 'print("あ"*250+"\\n"+"い"*249)')

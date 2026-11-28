@@ -798,6 +798,8 @@ export interface PublicShopDto {
   name: string;
   /** 店舗の紹介文 */
   description: string | null;
+  /** 店舗の場所(例: 3年A組) */
+  location: string | null;
   callBoard: boolean;
 }
 

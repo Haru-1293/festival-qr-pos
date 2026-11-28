@@ -47,6 +47,7 @@ export function LandingPage() {
         <section className="flex flex-col gap-3">
           <h2 className="flex items-center gap-2 text-lg font-bold">
             <UtensilsCrossed className="size-5" /> 参加店舗とメニュー
+            <Link to="/menu" className="ml-auto text-xs font-normal text-muted-foreground underline">ログイン不要のメニューページ</Link>
           </h2>
           {shops === null && <p className="text-sm text-muted-foreground">読み込み中…</p>}
           {shops?.length === 0 && <p className="text-sm text-muted-foreground">まだ店舗が登録されていません</p>}

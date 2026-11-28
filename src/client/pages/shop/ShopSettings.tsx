@@ -99,31 +99,37 @@ function ShopNameCard({ shopId }: { shopId: string }) {
 function ShopDescriptionCard({ shopId }: { shopId: string }) {
   const [saved, setSaved] = useState("");
   const [text, setText] = useState("");
+  const [savedLoc, setSavedLoc] = useState("");
+  const [loc, setLoc] = useState("");
   const [note, setNote] = useState<string | null>(null);
   const act = useAction();
   useEffect(() => {
-    api<{ description: string }>(`/shops/${shopId}/description`)
+    api<{ description: string; location: string }>(`/shops/${shopId}/description`)
       .then((r) => {
         setSaved(r.description);
         setText(r.description);
+        setSavedLoc(r.location);
+        setLoc(r.location);
       })
       .catch(() => undefined);
   }, [shopId]);
   return (
     <Card>
       <CardHeader>
-        <CardTitle>店舗の紹介文</CardTitle>
-        <CardDescription>お客様のメニュー画面の、店舗名の下に表示されます(例: 看板メニュー、場所、アレルギーの注意)。</CardDescription>
+        <CardTitle>店舗の場所・紹介文</CardTitle>
+        <CardDescription>お客様のメニュー画面の、店舗名の下に表示されます(例: 場所は「3年A組」、紹介文は看板メニューやアレルギーの注意)。</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
+        <Input value={loc} onChange={(e) => setLoc(e.target.value)} maxLength={60} placeholder="店舗の場所(例: 3年A組・中庭テント)" aria-label="店舗の場所" />
         <Textarea value={text} onChange={(e) => setText(e.target.value)} maxLength={500} rows={4} aria-label="店舗の紹介文" />
         <div className="flex items-center gap-3">
           <Button
-            disabled={act.pending || text.trim() === saved}
+            disabled={act.pending || (text.trim() === saved && loc.trim() === savedLoc)}
             onClick={() =>
               void act.run(async () => {
-                await api(`/shops/${shopId}/description`, { method: "PUT", body: { description: text } });
+                await api(`/shops/${shopId}/description`, { method: "PUT", body: { description: text, location: loc } });
                 setSaved(text.trim());
+                setSavedLoc(loc.trim());
                 setNote("保存しました");
               })
             }

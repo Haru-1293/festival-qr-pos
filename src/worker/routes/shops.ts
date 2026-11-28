@@ -49,18 +49,18 @@ export const shopRoutes = new Hono<AppEnv>()
     const auth = requireAuth(c);
     const { shopId } = c.req.valid("param");
     assertShopAccess(auth, shopId);
-    const r = await c.env.DB.prepare("SELECT description FROM shops WHERE id = ?").bind(shopId).first<{ description: string | null }>();
+    const r = await c.env.DB.prepare("SELECT description, location FROM shops WHERE id = ?").bind(shopId).first<{ description: string | null; location: string | null }>();
     if (!r) throw notFound("店舗が見つかりません");
-    return c.json({ description: r.description ?? "" });
+    return c.json({ description: r.description ?? "", location: r.location ?? "" });
   })
-  .put("/:shopId/description", shopParam, zValidator("json", z.object({ description: z.string().trim().max(500, "紹介文は500文字以内にしてください") })), async (c) => {
+  .put("/:shopId/description", shopParam, zValidator("json", z.object({ description: z.string().trim().max(500, "紹介文は500文字以内にしてください"), location: z.string().trim().max(60, "場所は60文字以内にしてください").optional() })), async (c) => {
     const auth = requireAuth(c);
     const { shopId } = c.req.valid("param");
     assertShopAccess(auth, shopId);
-    const { description } = c.req.valid("json");
+    const { description, location } = c.req.valid("json");
     const res = await c.env.DB.batch([
-      c.env.DB.prepare("UPDATE shops SET description = ? WHERE id = ?").bind(description || null, shopId),
-      auditStmt(c.env.DB, { actor: auth, action: "shop.description", targetType: "shop", targetId: shopId, after: { length: description.length } }),
+      c.env.DB.prepare("UPDATE shops SET description = ?, location = CASE WHEN ? = 1 THEN ? ELSE location END WHERE id = ?").bind(description || null, location === undefined ? 0 : 1, location || null, shopId),
+      auditStmt(c.env.DB, { actor: auth, action: "shop.description", targetType: "shop", targetId: shopId, after: { length: description.length, location: location ?? "(変更なし)" } }),
     ]);
     if ((res[0].meta.changes ?? 0) === 0) throw notFound("店舗が見つかりません");
     return c.json({ ok: true });

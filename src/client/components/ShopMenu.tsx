@@ -1,4 +1,4 @@
-import { ChevronDown, Monitor, Store } from "lucide-react";
+import { ChevronDown, MapPin, Monitor, Store } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import type { PublicMenuItem, PublicMenuSegment, PublicShopDto } from "@shared/api";
@@ -10,9 +10,9 @@ import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 
 /** 店舗名をタップするとメニュー(画像つき)が開く。トップページとマイページで共用 */
-export function ShopMenu({ shop }: { shop: PublicShopDto }) {
+export function ShopMenu({ shop, defaultOpen = false }: { shop: PublicShopDto; defaultOpen?: boolean }) {
   const { money } = useAuth();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const [items, setItems] = useState<PublicMenuItem[] | null>(null);
   const [error, setError] = useState(false);
   useEffect(() => {
@@ -28,7 +28,14 @@ export function ShopMenu({ shop }: { shop: PublicShopDto }) {
           <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary text-secondary-foreground">
             <Store className="size-5" />
           </span>
-          <span className="min-w-0 flex-1 break-words text-base font-bold">{shop.name}</span>
+          <span className="min-w-0 flex-1">
+            <span className="block break-words text-base font-bold">{shop.name}</span>
+            {shop.location && (
+              <span className="mt-0.5 flex items-center gap-1 break-words text-xs text-muted-foreground">
+                <MapPin className="size-3.5 shrink-0" /> {shop.location}
+              </span>
+            )}
+          </span>
           <ChevronDown className={cn("size-5 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} />
         </button>
         {shop.callBoard && (
