@@ -9,10 +9,12 @@ interface Props {
   set: SetDto;
   onAdd: (picks: Record<string, string[]>, quantity: number) => void;
   onClose: () => void;
+  /** すでにカートにある分の商品ごとの個数(残数からその分を引いて見せる) */
+  reserved?: Record<string, number>;
 }
 
 /** セットの内訳を選ぶ画面(下から出るシート)。必須の内訳がすべて選ばれるまで追加できない */
-export function SetPicker({ set, onAdd, onClose }: Props) {
+export function SetPicker({ set, onAdd, onClose, reserved = {} }: Props) {
   const { money } = useAuth();
   // 必須で、選べるものが1つだけの内訳は、押さなくても選ばれた状態にする(外せない)
   const locked = useMemo(() => {
@@ -81,11 +83,15 @@ export function SetPicker({ set, onAdd, onClose }: Props) {
                 <div className="grid grid-cols-2 gap-2">
                   {g.items.map((i) => {
                     const n = arr.filter((x) => x === i.productId).length;
+                    // 残数 = 在庫 − カートにある分 − いま選んでいる分(個数ぶん)
+                    const chosen = Object.values(picks).reduce((a, l) => a + l.filter((x) => x === i.productId).length, 0);
+                    const left = i.stockQty === null ? null : Math.max(0, i.stockQty - (reserved[i.productId] ?? 0) - chosen * qty);
+                    const out = i.disabled || (left !== null && left <= 0 && n === 0);
                     return (
                       <button
                         key={i.productId}
                         type="button"
-                        disabled={i.disabled}
+                        disabled={out}
                         aria-pressed={n > 0}
                         onClick={() => toggle(g.id, i.productId, g.pickCount, g.allowDuplicate)}
                         className={cn(
@@ -99,10 +105,10 @@ export function SetPicker({ set, onAdd, onClose }: Props) {
                           {n > 0 && g.pickCount > 1 && <span className="rounded-full bg-primary px-1.5 text-xs text-primary-foreground">×{n}</span>}
                         </span>
                         <span className="text-xs font-medium text-muted-foreground">
-                          {i.disabled ? "売り切れ" : i.surcharge > 0 ? `+${money(i.surcharge)}` : i.surcharge < 0 ? `−${money(-i.surcharge)}` : i.blank ? "" : "追加料金なし"}
+                          {out ? "売り切れ" : i.surcharge > 0 ? `+${money(i.surcharge)}` : i.surcharge < 0 ? `−${money(-i.surcharge)}` : i.blank ? "" : "追加料金なし"}
                         </span>
-                        {!i.disabled && i.stockQty !== null && (
-                          <span className={cn("text-xs font-semibold", i.stockQty <= 5 ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground")}>残り{i.stockQty}</span>
+                        {!out && left !== null && (
+                          <span className={cn("text-xs font-semibold", left <= 5 ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground")}>残り{left}</span>
                         )}
                       </button>
                     );

@@ -126,6 +126,15 @@ export function PosCatalog({ shopId }: { shopId: string }) {
   };
 
   const { count, total } = cartTotals(cart, catalog?.products ?? [], catalog?.sets ?? []);
+  // カートの中で、商品ごとに使われている個数(単品+セットの内訳)。セット選択の残数表示に使う
+  const reserved = useMemo(() => {
+    const m: Record<string, number> = {};
+    for (const l of cart) {
+      if (l.productId) m[l.productId] = (m[l.productId] ?? 0) + l.quantity;
+      for (const ids of Object.values(l.picks ?? {})) for (const id of ids) m[id] = (m[id] ?? 0) + l.quantity;
+    }
+    return m;
+  }, [cart]);
   const inCart = (id: string) => cart.filter((l) => l.productId === id || l.setId === id).reduce((a, l) => a + l.quantity, 0);
 
   const body = checkout ? (
@@ -288,6 +297,7 @@ export function PosCatalog({ shopId }: { shopId: string }) {
       {picking && (
         <SetPicker
           set={picking}
+          reserved={reserved}
           onClose={() => setPicking(null)}
           onAdd={(picks, q) => {
             add({ setId: picking.id, picks }, q);
