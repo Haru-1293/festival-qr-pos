@@ -102,7 +102,6 @@ export function AdminShops() {
   const [addFor, setAddFor] = useState<ShopDto | null>(null);
   const create = useAction();
   const row = useAction();
-  const [editCode, setEditCode] = useState<{ id: string; value: string } | null>(null);
 
   const load = useCallback(async () => {
     setShops((await api<{ shops: ShopDto[] }>("/admin/shops")).shops);
@@ -165,35 +164,6 @@ export function AdminShops() {
                 <Badge variant={s.status === "ACTIVE" ? "default" : "warning"} className="mt-1">
                   {STATUS_LABEL[s.status]}
                 </Badge>
-                {editCode?.id === s.id ? (
-                  <form
-                    className="mt-2 flex items-center gap-2"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      void row.run(async () => {
-                        await api(`/admin/shops/${s.id}`, { method: "PATCH", body: { code: editCode.value } });
-                        setEditCode(null);
-                        await load();
-                      });
-                    }}
-                  >
-                    <span className="text-xs text-muted-foreground">/shop/</span>
-                    <Input className="h-9 w-40" aria-label="店舗コード" maxLength={20} value={editCode.value} onChange={(e) => setEditCode({ id: s.id, value: e.target.value })} />
-                    <Button size="sm" type="submit" disabled={row.pending}>
-                      保存
-                    </Button>
-                    <Button size="sm" type="button" variant="ghost" onClick={() => setEditCode(null)}>
-                      やめる
-                    </Button>
-                  </form>
-                ) : (
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    メニューのページ: <a className="underline" href={`/shop/${s.code}`} target="_blank" rel="noreferrer">/shop/{s.code}</a>{" "}
-                    <button className="ml-1 underline" onClick={() => setEditCode({ id: s.id, value: s.code })}>
-                      コードを変更
-                    </button>
-                  </p>
-                )}
               </div>
               <div className="flex shrink-0 gap-2">
                 <Button size="sm" variant="outline" onClick={() => setAddFor(s)}>
