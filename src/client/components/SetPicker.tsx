@@ -1,5 +1,5 @@
 import { Minus, Plus, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { SetDto } from "@shared/api";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/auth";
@@ -51,11 +51,17 @@ export function SetPicker({ set, onAdd, onClose, reserved = {} }: Props) {
 
   const unit = set.salePrice + state.surcharge;
   const ok = state.missing.length === 0 && Object.values(picks).some((a) => a.length > 0);
+  // 枠の外を押したときも、×ボタンと同じ(閉じる)。Escキーも同様
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, [onClose]);
   const touched = Object.entries(picks).some(([id, a]) => a.length > 0 && !locked[id]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end bg-black/40" role="dialog" aria-modal="true" aria-label={`${set.name}の内訳を選ぶ`}>
-      <div className="mx-auto flex max-h-[92vh] w-full max-w-md flex-col rounded-t-3xl bg-background">
+    <div className="fixed inset-0 z-50 flex items-end bg-black/40 md:items-center" onClick={(e) => e.target === e.currentTarget && onClose()} role="dialog" aria-modal="true" aria-label={`${set.name}の内訳を選ぶ`}>
+      <div className="mx-auto flex max-h-[92vh] w-full max-w-md flex-col rounded-t-3xl bg-background sm:max-w-xl md:rounded-3xl lg:max-w-3xl xl:max-w-5xl">
         <div className="flex items-start justify-between gap-2 px-4 pt-4">
           <div className="min-w-0">
             <p className="text-lg font-extrabold leading-tight">{set.name}</p>
@@ -80,7 +86,7 @@ export function SetPicker({ set, onAdd, onClose, reserved = {} }: Props) {
                     {g.required ? "必須" : "任意"}・{g.pickCount}つ選ぶ{g.pickCount > 1 ? `(${arr.length}/${g.pickCount})` : ""}
                   </span>
                 </p>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
                   {g.items.map((i) => {
                     const n = arr.filter((x) => x === i.productId).length;
                     // 残数 = 在庫 − カートにある分 − いま選んでいる分(個数ぶん)

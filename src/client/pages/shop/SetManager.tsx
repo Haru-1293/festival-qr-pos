@@ -65,8 +65,6 @@ export function SetManager({ shopId }: { shopId: string }) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const form = useAction();
   const row = useAction();
-  const make = useAction();
-  const [nonSale, setNonSale] = useState<{ gi: number; name: string; description: string } | null>(null);
 
   const load = useCallback(async () => {
     const [s, p] = await Promise.all([api<{ sets: SetDto[] }>(`/catalog/${shopId}/sets`), api<{ products: ProductDto[] }>(`/catalog/${shopId}/products`)]);
@@ -158,21 +156,6 @@ export function SetManager({ shopId }: { shopId: string }) {
       else await api(`/catalog/${shopId}/sets`, { body });
       setDraft(null);
       await load();
-    });
-  };
-
-  // セット限定の非売品(単品では売らない商品)をその場で作り、この内訳に入れる
-  const createNonSale = () => {
-    if (!nonSale) return;
-    const { gi, name } = nonSale;
-    void make.run(async () => {
-      const r = await api<{ id: string }>(`/catalog/${shopId}/products`, {
-        body: { name: name.trim(), price: null, description: nonSale.description.trim() || null, saleMode: "SET_ONLY", discountable: false, sortOrder: 0, tagIds: [], trackStock: false },
-      });
-      const p = await api<{ products: ProductDto[] }>(`/catalog/${shopId}/products`);
-      setProducts(p.products);
-      patchSeg(gi, (x) => ({ ...x, items: [...x.items, { blank: false, productId: r.id, surcharge: "0" }] }));
-      setNonSale(null);
     });
   };
 
@@ -380,9 +363,6 @@ export function SetManager({ shopId }: { shopId: string }) {
                       >
                         <Plus className="!size-4" /> 空項目(値引き)を追加
                       </Button>
-                      <Button type="button" size="sm" variant="outline" onClick={() => setNonSale({ gi, name: "", description: "" })}>
-                        <Plus className="!size-4" /> セット限定の非売品を作って追加
-                      </Button>
                     </div>
                   </div>
                 </div>
@@ -402,22 +382,6 @@ export function SetManager({ shopId }: { shopId: string }) {
               </Button>
             </div>
 
-            {nonSale && (
-              <div className="flex flex-col gap-2 rounded-xl border-2 border-primary p-3" role="group" aria-label="非売品を作る">
-                <p className="text-sm font-bold">セット限定の非売品を作る</p>
-                <p className="text-xs text-muted-foreground">単品では売らず、このセットの内訳としてだけ選べます(商品一覧にも「セット限定」で載ります)。</p>
-                <Input aria-label="非売品の名前" placeholder="名前(例: ステッカー)" maxLength={60} value={nonSale.name} onChange={(e) => setNonSale({ ...nonSale, name: e.target.value })} />
-                <ErrorText message={make.error} />
-                <div className="flex gap-2">
-                  <Button type="button" className="flex-1" disabled={make.pending || !nonSale.name.trim()} onClick={createNonSale}>
-                    作って内訳に追加
-                  </Button>
-                  <Button type="button" variant="outline" onClick={() => setNonSale(null)}>
-                    やめる
-                  </Button>
-                </div>
-              </div>
-            )}
             <ErrorText message={form.error} />
             <div className="flex gap-2">
               <Button type="submit" disabled={form.pending} className="flex-1">

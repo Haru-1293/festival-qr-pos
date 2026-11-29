@@ -1,4 +1,4 @@
-import { QrCode, RefreshCw } from "lucide-react";
+import { CircleCheck, QrCode, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { WalletQrResponse } from "@shared/api";
 import { QrCodeView } from "@/components/QrCodeView";
@@ -14,8 +14,10 @@ import { useAction } from "@/lib/useAction";
  * 有効期間は設定値(既定5分)。新しく作ると前のQRは使えなくなり、読み取られたQRは1回で使えなくなる。
  */
 export function PayQrCard({ disabled }: { disabled: boolean }) {
-  const { refresh } = useAuth();
-  const [qr, setQr] = useState<{ data: WalletQrResponse; shownAt: number } | null>(null);
+  const { refresh, me, money } = useAuth();
+  const balance = me?.wallet?.balance ?? null;
+  const [done, setDone] = useState<{ kind: "PAY" | "CHARGE"; amount: number; balance: number } | null>(null);
+  const [qr, setQr] = useState<{ data: WalletQrResponse; shownAt: number; balance: number | null } | null>(null);
   const [now, setNow] = useState(Date.now());
   const { pending, error, run } = useAction();
 
@@ -29,9 +31,16 @@ export function PayQrCard({ disabled }: { disabled: boolean }) {
   // QRを表示している間は、受付で残高が変わったことに気づけるよう残高を定期的に更新する
   useEffect(() => {
     if (!qr) return;
-    const t = window.setInterval(() => void refresh(), 5000);
+    const t = window.setInterval(() => void refresh(), 3000);
     return () => window.clearInterval(t);
   }, [qr, refresh]);
+
+  // QRを出した後に残高が変わったら、お支払い(またはチャージ)が済んだとみなして、結果と残高を見せる
+  useEffect(() => {
+    if (!qr || qr.balance === null || balance === null || balance === qr.balance) return;
+    setDone({ kind: balance < qr.balance ? "PAY" : "CHARGE", amount: Math.abs(qr.balance - balance), balance });
+    setQr(null);
+  }, [qr, balance]);
 
   const remaining = qr ? Math.max(0, qr.data.ttlSeconds - Math.floor((now - qr.shownAt) / 1000)) : 0;
   const expired = qr !== null && remaining === 0;
@@ -40,7 +49,8 @@ export function PayQrCard({ disabled }: { disabled: boolean }) {
   const create = () =>
     void run(async () => {
       const data = await api<WalletQrResponse>("/wallet/qr", { body: {} });
-      setQr({ data, shownAt: Date.now() });
+      setDone(null);
+      setQr({ data, shownAt: Date.now(), balance });
       setNow(Date.now());
     });
 
@@ -53,6 +63,16 @@ export function PayQrCard({ disabled }: { disabled: boolean }) {
         <CardDescription>チャージ・払い戻し・お支払いのときに、スタッフに読み取ってもらってください。</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col items-center gap-3">
+        {done && !qr && (
+          <div className="flex w-full flex-col items-center gap-1 rounded-2xl bg-secondary px-4 py-5 text-center" role="status">
+            <CircleCheck className="size-10 text-primary" />
+            <p className="text-lg font-extrabold">{done.kind === "PAY" ? "お支払いが完了しました" : "チャージされました"}</p>
+            <p className="text-2xl font-extrabold tracking-tight">{money(done.amount)}</p>
+            <p className="text-sm text-secondary-foreground">
+              残高 <span className="font-bold">{money(done.balance)}</span>
+            </p>
+          </div>
+        )}
         {qr && !expired ? (
           <>
             <QrCodeView value={qr.data.token} size={240} />
