@@ -1,4 +1,4 @@
-import { Ban, Check, CloudOff, Search, Settings2, Tag } from "lucide-react";
+import { Ban, Check, CloudOff, Minus, Plus, Search, Settings2, Tag, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ProductDto, SetDto } from "@shared/api";
 import { SetPicker } from "@/components/SetPicker";
@@ -16,6 +16,10 @@ import { useCatalog } from "@/lib/useCatalog";
 import { cn } from "@/lib/utils";
 import { Checkout } from "./Checkout";
 import { CartBar, CartPanel, cartTotals } from "./CartPanel";
+
+const CART_MIN = 280;
+const CART_MAX = 720;
+const CART_DEFAULT = 384;
 
 function hm(ms: number) {
   return new Date(ms).toLocaleTimeString("ja-JP", {
@@ -88,6 +92,37 @@ export function PosCatalog({ shopId }: { shopId: string }) {
       await api(`/pos/${shopId}/sets/${s.id}/sold-out`, { body: { soldOut } });
       await refresh();
     });
+  };
+
+  // 広い画面のカート欄の幅(ドラッグで変えられる。この端末に覚える)
+  const [cartWidth, setCartWidth] = useState(() => {
+    try {
+      const v = Number(window.localStorage.getItem("pos.cartWidth"));
+      return v >= CART_MIN && v <= CART_MAX ? v : CART_DEFAULT;
+    } catch {
+      return CART_DEFAULT;
+    }
+  });
+  const resizeTo = (w: number) => {
+    const next = Math.round(Math.min(CART_MAX, Math.max(CART_MIN, w)));
+    setCartWidth(next);
+    try {
+      window.localStorage.setItem("pos.cartWidth", String(next));
+    } catch {
+      /* 覚えられなくても動く */
+    }
+  };
+  const startResize = (e: React.PointerEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = cartWidth;
+    const move = (ev: PointerEvent) => resizeTo(startW + (startX - ev.clientX));
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
   };
 
   const { count, total } = cartTotals(cart, catalog?.products ?? [], catalog?.sets ?? []);
@@ -164,7 +199,7 @@ export function PosCatalog({ shopId }: { shopId: string }) {
       {(catalog?.sets.length ?? 0) > 0 && (
         <section aria-label="セット" className="flex flex-col gap-2">
           <p className="text-sm font-bold text-muted-foreground">セット</p>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 2xl:grid-cols-5">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-3">
             {catalog!.sets.map((st) => (
               <Card key={st.id} className={cn("flex flex-col gap-2 p-3", !st.available && "opacity-60")}>
                 <button
@@ -202,7 +237,7 @@ export function PosCatalog({ shopId }: { shopId: string }) {
           <p className="text-sm font-bold text-muted-foreground">単品</p>
         </section>
       )}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 2xl:grid-cols-5">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-3">
         {items.map((p) => (
           <Card key={p.id} className={cn("flex flex-col gap-2 p-3", p.soldOut && "opacity-60")}>
             <button
@@ -218,6 +253,22 @@ export function PosCatalog({ shopId }: { shopId: string }) {
                 {inCart(p.id) > 0 ? <Badge>{inCart(p.id)}</Badge> : null}
               </span>
             </button>
+            {inCart(p.id) > 0 && (
+              <div className="flex items-center justify-between gap-1" role="group" aria-label={`${p.name}の個数`}>
+                <div className="flex items-center gap-1">
+                  <Button size="sm" variant="outline" className="size-8 px-0" aria-label={`${p.name}を1つ減らす`} onClick={() => change(`p:${p.id}`, -1)}>
+                    <Minus className="!size-4" />
+                  </Button>
+                  <span className="w-6 text-center text-base font-bold">{inCart(p.id)}</span>
+                  <Button size="sm" variant="outline" className="size-8 px-0" aria-label={`${p.name}を1つ増やす`} disabled={p.soldOut || p.salePrice === null} onClick={() => change(`p:${p.id}`, 1)}>
+                    <Plus className="!size-4" />
+                  </Button>
+                </div>
+                <button type="button" className="rounded p-2 text-muted-foreground hover:bg-accent" aria-label={`${p.name}をカートから削除`} onClick={() => remove(`p:${p.id}`)}>
+                  <Trash2 className="size-4" />
+                </button>
+              </div>
+            )}
             <div className="flex flex-wrap items-center gap-1.5">
               {p.soldOut && <Badge variant="destructive">{p.soldOutReason === "STOCK" ? "売り切れ(在庫なし)" : "売り切れ"}</Badge>}
               {!p.soldOut && p.trackStock && p.stockQty !== null && <Badge variant={p.stockQty <= 5 ? "warning" : "muted"}>残り{p.stockQty}</Badge>}
@@ -245,7 +296,21 @@ export function PosCatalog({ shopId }: { shopId: string }) {
         />
       )}
     </div>
-    <aside className="hidden w-96 shrink-0 lg:sticky lg:top-20 lg:block">
+    <aside className="relative hidden shrink-0 lg:sticky lg:top-20 lg:block" style={{ width: cartWidth }}>
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="カート欄の幅を変える(ドラッグまたは左右キー)"
+        tabIndex={0}
+        className="absolute -left-2 top-0 z-10 flex h-full w-3 cursor-col-resize touch-none items-center justify-center rounded hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
+        onPointerDown={startResize}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowLeft") resizeTo(cartWidth + 24);
+          if (e.key === "ArrowRight") resizeTo(cartWidth - 24);
+        }}
+      >
+        <span className="h-10 w-1 rounded-full bg-border" />
+      </div>
       <CartPanel cart={cart} products={catalog?.products ?? []} sets={catalog?.sets ?? []} onChange={change} onRemove={remove} onClear={clear} onCheckout={() => setCheckout(true)} />
     </aside>
     </div>
