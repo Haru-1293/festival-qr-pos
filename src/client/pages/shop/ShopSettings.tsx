@@ -11,6 +11,7 @@ import { useConfirm } from "@/lib/confirm";
 import { formatDateTime } from "@/lib/utils";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
+import { MenuImagePicker, imageFrom, resolveImageKey, type MenuImageState } from "@/components/MenuImagePicker";
 import { api } from "@/lib/api";
 import { useAction } from "@/lib/useAction";
 
@@ -97,6 +98,7 @@ function ShopNameCard({ shopId }: { shopId: string }) {
 
 /** 店舗の紹介文(お客様のメニュー画面の店舗名の下に出る) */
 export function ShopDescriptionCard({ shopId }: { shopId: string }) {
+  const [img, setImg] = useState<MenuImageState>(imageFrom(null));
   const [saved, setSaved] = useState("");
   const [text, setText] = useState("");
   const [savedLoc, setSavedLoc] = useState("");
@@ -104,8 +106,9 @@ export function ShopDescriptionCard({ shopId }: { shopId: string }) {
   const [note, setNote] = useState<string | null>(null);
   const act = useAction();
   useEffect(() => {
-    api<{ description: string; location: string }>(`/shops/${shopId}/description`)
+    api<{ description: string; location: string; imageUrl: string | null }>(`/shops/${shopId}/description`)
       .then((r) => {
+        setImg(imageFrom(r.imageUrl));
         setSaved(r.description);
         setText(r.description);
         setSavedLoc(r.location);
@@ -116,18 +119,24 @@ export function ShopDescriptionCard({ shopId }: { shopId: string }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>店舗の場所・紹介文</CardTitle>
+        <CardTitle>店舗の画像・場所・紹介文</CardTitle>
         <CardDescription>お客様のメニュー画面の、店舗名の下に表示されます(例: 場所は「3年A組」、紹介文は看板メニューやアレルギーの注意)。</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
+        <MenuImagePicker value={img} onChange={setImg} />
         <Input value={loc} onChange={(e) => setLoc(e.target.value)} maxLength={60} placeholder="店舗の場所(例: 3年A組・中庭テント)" aria-label="店舗の場所" />
         <Textarea value={text} onChange={(e) => setText(e.target.value)} maxLength={500} rows={4} aria-label="店舗の紹介文" />
         <div className="flex items-center gap-3">
           <Button
-            disabled={act.pending || (text.trim() === saved && loc.trim() === savedLoc)}
+            disabled={act.pending || (text.trim() === saved && loc.trim() === savedLoc && !img.changed)}
             onClick={() =>
               void act.run(async () => {
-                await api(`/shops/${shopId}/description`, { method: "PUT", body: { description: text, location: loc } });
+                const imageKey = await resolveImageKey(shopId, img);
+                await api(`/shops/${shopId}/description`, { method: "PUT", body: { description: text, location: loc, ...(imageKey === undefined ? {} : { imageKey }) } });
+                if (imageKey !== undefined) {
+                  const r = await api<{ imageUrl: string | null }>(`/shops/${shopId}/description`);
+                  setImg(imageFrom(r.imageUrl));
+                }
                 setSaved(text.trim());
                 setSavedLoc(loc.trim());
                 setNote("保存しました");

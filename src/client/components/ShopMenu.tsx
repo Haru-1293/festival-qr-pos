@@ -25,9 +25,13 @@ export function ShopMenu({ shop, defaultOpen = false }: { shop: PublicShopDto; d
     <Card className="overflow-hidden">
       <div className="flex flex-wrap items-center">
         <button className="flex min-w-[11rem] flex-1 basis-44 items-center gap-3 p-4 text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary text-secondary-foreground">
-            <Store className="size-5" />
-          </span>
+          {shop.imageUrl ? (
+            <img src={shop.imageUrl} alt="" width={56} height={56} loading="lazy" className="size-14 shrink-0 rounded-xl bg-muted object-cover" />
+          ) : (
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary text-secondary-foreground">
+              <Store className="size-5" />
+            </span>
+          )}
           <span className="min-w-0 flex-1">
             <span className="block break-words text-base font-bold">{shop.name}</span>
             {shop.location && (

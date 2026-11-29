@@ -809,6 +809,8 @@ export interface PublicShopDto {
   /** 店舗の場所(例: 3年A組) */
   location: string | null;
   callBoard: boolean;
+  /** 店舗の画像(なければ null) */
+  imageUrl: string | null;
 }
 
 export interface PublicMenuItem {

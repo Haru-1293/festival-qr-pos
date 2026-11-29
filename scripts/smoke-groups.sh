@@ -56,4 +56,27 @@ req $ANON GET /api/public/shops/zzzzzzzz/board; check "不明なコードは404"
 echo "== 管理者が場所・紹介文を編集 =="
 req $ADMIN PUT /api/shops/$S2/description '{"description":"管理者が書いた紹介","location":"体育館"}'; check "管理者が保存" 200
 req $ANON GET /api/public/shops; expect "公開に場所が出る" "体育館" "$(python3 -I -c "import json;d=json.load(open('$TMP/body'));print([s for s in d['shops'] if s['id']=='$S2'][0]['location'])")"
+echo "== 店舗画像 =="
+png() { python3 -I -c "import os,sys;open(sys.argv[1],'wb').write(b'\x89PNG\r\n\x1a\n'+os.urandom(500))" "$1"; }
+png $TMP/a.png; png $TMP/b.png
+up() { curl -s -o "$TMP/body" -w '%{http_code}' -X POST -b "$1" -H "Origin: $BASE" -H "content-type: image/png" --data-binary @"$3" $BASE/api/catalog/$2/menu-images > "$TMP/code"; }
+up $MGR $S1 $TMP/a.png; check "画像アップロード" 201; K1=$(jget "['key']")
+req $MGR PUT /api/shops/$S1/description "{\"description\":\"紹介\",\"imageKey\":\"$K1\"}"; check "店舗画像を設定" 200
+req $ANON GET /api/public/shops; U1=$(python3 -I -c "import json;d=json.load(open('$TMP/body'));print([s for s in d['shops'] if s['id']=='$S1'][0]['imageUrl'])")
+expect "公開に画像URL" "/api/public/menu-images/$K1" "$U1"
+curl -s -o /dev/null -w '%{http_code}' $BASE$U1 > $TMP/code; check "画像が取れる" 200
+req $MGR PUT /api/shops/$S1/description '{"description":"紹介2"}'; check "画像を指定しない保存" 200
+req $MGR GET /api/shops/$S1/description; expect "画像は保持される" "/api/public/menu-images/$K1" "$(jget "['imageUrl']")"
+up $MGR $S1 $TMP/b.png; K2=$(jget "['key']")
+expect "差し替えの画像は別の名前" 1 "$([ "$K1" != "$K2" ] && echo 1 || echo 0)"
+req $MGR PUT /api/shops/$S1/description "{\"description\":\"紹介2\",\"imageKey\":\"$K2\"}"; check "差し替え" 200
+sleep 1
+curl -s -o /dev/null -w '%{http_code}' $BASE/api/public/menu-images/$K1 > $TMP/code; check "古い画像は消える" 404
+curl -s -o /dev/null -w '%{http_code}' $BASE/api/public/menu-images/$K2 > $TMP/code; check "新しい画像は見える" 200
+req $MGR PUT /api/shops/$S1/description '{"description":"x","imageKey":"01ARZ3NDEKTSV4RRFFQ69G5FAV.png"}'; check "存在しない画像は400" 400
+req $MGR PUT /api/shops/$S2/description "{\"description\":\"x\",\"imageKey\":\"$K2\"}"; check "他店舗は変更不可" 403
+req $ADMIN PUT /api/shops/$S1/description '{"description":"x","imageKey":null}'; check "管理者が画像を外す" 200
+req $ANON GET /api/public/shops; expect "外すとnull" None "$(python3 -I -c "import json;d=json.load(open('$TMP/body'));print([s for s in d['shops'] if s['id']=='$S1'][0]['imageUrl'])")"
+sleep 1
+curl -s -o /dev/null -w '%{http_code}' $BASE/api/public/menu-images/$K2 > $TMP/code; check "外した画像も消える" 404
 echo "pass=$pass fail=$fail"; [ $fail = 0 ]

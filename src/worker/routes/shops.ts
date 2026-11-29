@@ -1,3 +1,4 @@
+import { assertMenuImage, dropMenuImageIfUnused, menuImageKeySchema, menuImageUrl } from "../lib/menuImages";
 import { vaultSecret } from "../lib/vault";
 import { zv as zValidator } from "../lib/validate";
 import { Hono } from "hono";
@@ -49,20 +50,23 @@ export const shopRoutes = new Hono<AppEnv>()
     const auth = requireAuth(c);
     const { shopId } = c.req.valid("param");
     assertShopAccess(auth, shopId);
-    const r = await c.env.DB.prepare("SELECT code, description, location FROM shops WHERE id = ?").bind(shopId).first<{ code: string; description: string | null; location: string | null }>();
+    const r = await c.env.DB.prepare("SELECT code, description, location, image_key FROM shops WHERE id = ?").bind(shopId).first<{ code: string; description: string | null; location: string | null; image_key: string | null }>();
     if (!r) throw notFound("店舗が見つかりません");
-    return c.json({ code: r.code, description: r.description ?? "", location: r.location ?? "" });
+    return c.json({ code: r.code, description: r.description ?? "", location: r.location ?? "", imageUrl: menuImageUrl(r.image_key) });
   })
-  .put("/:shopId/description", shopParam, zValidator("json", z.object({ description: z.string().trim().max(500, "紹介文は500文字以内にしてください"), location: z.string().trim().max(60, "場所は60文字以内にしてください").optional() })), async (c) => {
+  .put("/:shopId/description", shopParam, zValidator("json", z.object({ description: z.string().trim().max(500, "紹介文は500文字以内にしてください"), location: z.string().trim().max(60, "場所は60文字以内にしてください").optional(), imageKey: menuImageKeySchema.nullable().optional() })), async (c) => {
     const auth = requireAuth(c);
     const { shopId } = c.req.valid("param");
     assertShopAccess(auth, shopId);
-    const { description, location } = c.req.valid("json");
+    const { description, location, imageKey } = c.req.valid("json");
+    await assertMenuImage(c.env, imageKey);
+    const before = await c.env.DB.prepare("SELECT image_key FROM shops WHERE id = ?").bind(shopId).first<{ image_key: string | null }>();
     const res = await c.env.DB.batch([
-      c.env.DB.prepare("UPDATE shops SET description = ?, location = CASE WHEN ? = 1 THEN ? ELSE location END WHERE id = ?").bind(description || null, location === undefined ? 0 : 1, location || null, shopId),
-      auditStmt(c.env.DB, { actor: auth, action: "shop.description", targetType: "shop", targetId: shopId, after: { length: description.length, location: location ?? "(変更なし)" } }),
+      c.env.DB.prepare("UPDATE shops SET description = ?, location = CASE WHEN ? = 1 THEN ? ELSE location END, image_key = CASE WHEN ? = 1 THEN ? ELSE image_key END WHERE id = ?").bind(description || null, location === undefined ? 0 : 1, location || null, imageKey === undefined ? 0 : 1, imageKey ?? null, shopId),
+      auditStmt(c.env.DB, { actor: auth, action: "shop.description", targetType: "shop", targetId: shopId, after: { length: description.length, location: location ?? "(変更なし)", image: imageKey === undefined ? "(変更なし)" : imageKey } }),
     ]);
     if ((res[0].meta.changes ?? 0) === 0) throw notFound("店舗が見つかりません");
+    if (imageKey !== undefined && before?.image_key && before.image_key !== imageKey) c.executionCtx.waitUntil(dropMenuImageIfUnused(c.env, before.image_key));
     return c.json({ ok: true });
   })
   // 店舗名と変更履歴。店舗責任者(自店舗)と全体管理者が見られる

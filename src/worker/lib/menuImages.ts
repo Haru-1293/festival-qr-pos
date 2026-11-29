@@ -69,7 +69,7 @@ export async function dropMenuImageIfUnused(env: Env, key: string | null | undef
   if (!key) return;
   try {
     const n =
-      ((await env.DB.prepare("SELECT (SELECT COUNT(*) FROM products WHERE image_key = ?1) + (SELECT COUNT(*) FROM sets WHERE image_key = ?1) + (SELECT COUNT(*) FROM set_segment_items WHERE image_key = ?1) AS n").bind(key).first<{ n: number }>())?.n ?? 0);
+      ((await env.DB.prepare("SELECT (SELECT COUNT(*) FROM products WHERE image_key = ?1) + (SELECT COUNT(*) FROM sets WHERE image_key = ?1) + (SELECT COUNT(*) FROM set_segment_items WHERE image_key = ?1) + (SELECT COUNT(*) FROM shops WHERE image_key = ?1) AS n").bind(key).first<{ n: number }>())?.n ?? 0);
     if (n > 0) return;
     if (env.IMAGES) await env.IMAGES.delete(`menu/${key}`);
     await env.DB.prepare("DELETE FROM menu_images WHERE key = ?").bind(key).run();

@@ -68,6 +68,7 @@ export function ShopListContent({ base }: { base: string }) {
             )}
             <div>
             <Link to={`${base}/${s.code}`} className="flex items-start gap-3 rounded-2xl bg-card p-4 shadow-sm transition-colors hover:bg-accent">
+              {s.imageUrl && <img src={s.imageUrl} alt="" width={64} height={64} loading="lazy" className="size-16 shrink-0 rounded-xl bg-muted object-cover" />}
               <span className="min-w-0 flex-1">
                 <span className="block break-words text-base font-bold">{s.name}</span>
                 {s.location && (

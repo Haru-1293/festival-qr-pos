@@ -18,10 +18,10 @@ const shopParam = zValidator("param", z.object({ shopId: z.string().length(26) }
 export const publicRoutes = new Hono<AppEnv>()
   .get("/shops", async (c) => {
     const { results } = await c.env.DB
-      .prepare("SELECT s.id, s.code, s.display_name, s.description, s.location, s.use_call_board, g.name AS group_name FROM shops s LEFT JOIN shop_groups g ON g.id = s.group_id WHERE s.status = 'ACTIVE' ORDER BY g.id IS NULL, g.sort_order, g.name, s.sort_order, s.display_name")
-      .all<{ id: string; code: string; display_name: string; description: string | null; location: string | null; use_call_board: number; group_name: string | null }>();
+      .prepare("SELECT s.id, s.code, s.display_name, s.description, s.location, s.use_call_board, s.image_key, g.name AS group_name FROM shops s LEFT JOIN shop_groups g ON g.id = s.group_id WHERE s.status = 'ACTIVE' ORDER BY g.id IS NULL, g.sort_order, g.name, s.sort_order, s.display_name")
+      .all<{ id: string; code: string; display_name: string; description: string | null; location: string | null; use_call_board: number; image_key: string | null; group_name: string | null }>();
     c.header("Cache-Control", "public, max-age=30");
-    return c.json({ shops: results.map((s) => ({ id: s.id, code: s.code, group: s.group_name, name: s.display_name, description: s.description, location: s.location, callBoard: s.use_call_board === 1 }) satisfies PublicShopDto) });
+    return c.json({ shops: results.map((s) => ({ id: s.id, code: s.code, group: s.group_name, name: s.display_name, description: s.description, location: s.location, callBoard: s.use_call_board === 1, imageUrl: menuImageUrl(s.image_key) }) satisfies PublicShopDto) });
   })
   .get("/shops/:shopId/menu", shopParam, async (c) => {
     const { shopId } = c.req.valid("param");
