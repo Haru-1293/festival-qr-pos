@@ -1,22 +1,12 @@
-import { QrCode, UtensilsCrossed } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ChevronRight, QrCode, UtensilsCrossed } from "lucide-react";
 import { Link } from "react-router-dom";
-import type { PublicShopDto } from "@shared/api";
-import { ShopMenu } from "@/components/ShopMenu";
 import { Button } from "@/components/ui/button";
-import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { ROLE_HOME } from "@/lib/roleHome";
 
-/** 訪問者向けのトップページ。ログイン不要で、参加店舗とメニューを見られる */
+/** 訪問者向けのトップページ。店舗一覧・メニューのページへの入口(メニュー自体はここには出さない) */
 export function LandingPage() {
   const { me, settings } = useAuth();
-  const [shops, setShops] = useState<PublicShopDto[] | null>(null);
-  useEffect(() => {
-    api<{ shops: PublicShopDto[] }>("/public/shops")
-      .then((r) => setShops(r.shops))
-      .catch(() => setShops([]));
-  }, []);
   return (
     <div className="min-h-dvh">
       <div className="bg-primary px-4 pb-8 pt-10 text-center text-primary-foreground">
@@ -44,14 +34,16 @@ export function LandingPage() {
       </div>
 
       <div className="mx-auto flex max-w-3xl flex-col gap-6 px-4 py-6">
-        <section className="flex flex-col gap-3">
-          <h2 className="flex items-center gap-2 text-lg font-bold">
-            <UtensilsCrossed className="size-5" /> 参加店舗とメニュー
-            <Link to="/menu" className="ml-auto text-xs font-normal text-muted-foreground underline">ログイン不要のメニューページ</Link>
-          </h2>
-          {shops === null && <p className="text-sm text-muted-foreground">読み込み中…</p>}
-          {shops?.length === 0 && <p className="text-sm text-muted-foreground">まだ店舗が登録されていません</p>}
-          <div className="grid items-start gap-3 md:grid-cols-2">{shops?.map((s) => <ShopMenu key={s.id} shop={s} />)}</div>
+        <section className="flex flex-col gap-2">
+          <Button asChild size="lg" variant="outline" className="h-14 justify-between text-base">
+            <Link to="/shop">
+              <span className="flex items-center gap-2">
+                <UtensilsCrossed className="size-5" /> 店舗一覧・メニュー
+              </span>
+              <ChevronRight className="size-5" />
+            </Link>
+          </Button>
+          <p className="text-xs text-muted-foreground">ログインしなくても、参加店舗の場所・紹介・メニューを見られます。</p>
         </section>
 
         <section className="rounded-2xl bg-card p-4 text-sm text-muted-foreground shadow-sm">
@@ -68,7 +60,7 @@ export function LandingPage() {
           {settings.legal.PRIVACY !== null && <Link to="/privacy" className="underline">プライバシーポリシー</Link>}
           <span>スタッフの方:</span>
           <Link to="/clerk/login" className="underline">店員</Link>
-          <Link to="/shop/login" className="underline">店舗責任者</Link>
+          <Link to="/manager/login" className="underline">店舗責任者</Link>
           <Link to="/reception/login" className="underline">受付</Link>
           <Link to="/admin/login" className="underline">運営</Link>
         </footer>

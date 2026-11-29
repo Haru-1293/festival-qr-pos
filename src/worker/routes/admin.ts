@@ -14,16 +14,28 @@ import { getExpiryPolicy, validatePolicy } from "../lib/expiry";
 import { newId } from "../lib/ids";
 import { listPlaces } from "../lib/places";
 import { historyStmt } from "../lib/shopname";
-import { DEFAULT_IMAGE_CACHE_SECONDS, MAX_IMAGE_CACHE_SECONDS, SETTING_KEYS, getCurrency, getImageCacheSeconds, getOperations, resetImageCacheMemo, setSettingStmt } from "../lib/settings";
+import { DEFAULT_IMAGE_CACHE_SECONDS, MAX_IMAGE_CACHE_SECONDS, MAX_LOGIN_LIMIT_ATTEMPTS, MAX_LOGIN_LIMIT_WINDOW, SETTING_KEYS, getLoginLimit, getCurrency, getImageCacheSeconds, getOperations, resetImageCacheMemo, setSettingStmt } from "../lib/settings";
 import { readLoginQr, buildReceptionQrIssue, createStaffUser, getUserBasic, isUniqueViolation, listUsers } from "../lib/users";
 import { nicknameSchema, passwordSchema, staffLoginIdSchema } from "../lib/validation";
 import { requireAuth, requireRole } from "../middleware/auth";
 
 const idSchema = z.string().length(26);
+/** 店舗コード(お客様向けURL /shop/店舗コード)。小文字の英数字とハイフン、2〜20文字 */
+const shopCodeSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-z0-9][a-z0-9-]{1,19}$/, "店舗コードは英数字(小文字)とハイフンで2〜20文字にしてください");
+function newShopCode(): string {
+  const chars = "abcdefghjkmnpqrstuvwxyz23456789";
+  const bytes = crypto.getRandomValues(new Uint8Array(6));
+  return Array.from(bytes, (b) => chars[b % chars.length]).join("");
+}
 const placeNameSchema = z.string().trim().min(1, "場所の名前を入力してください").max(30, "30文字以内にしてください");
 const idParam = zValidator("param", z.object({ id: idSchema }));
 
 interface ShopRow {
+  code: string;
   id: string;
   name: string;
   display_name: string;
@@ -32,6 +44,7 @@ interface ShopRow {
 }
 const toShopDto = (r: ShopRow): ShopDto => ({
   id: r.id,
+  code: r.code,
   name: r.name,
   displayName: r.display_name,
   status: r.status,
@@ -55,7 +68,7 @@ export const adminRoutes = new Hono<AppEnv>()
   // ---------- 店舗 ----------
   .get("/shops", async (c) => {
     const { results } = await c.env.DB.prepare(
-      "SELECT id, name, display_name, status, sort_order FROM shops ORDER BY sort_order, created_at",
+      "SELECT id, code, name, display_name, status, sort_order FROM shops ORDER BY sort_order, created_at",
     ).all<ShopRow>();
     return c.json({ shops: results.map(toShopDto) });
   })
@@ -73,14 +86,15 @@ export const adminRoutes = new Hono<AppEnv>()
       const auth = requireAuth(c);
       const b = c.req.valid("json");
       const id = newId();
+      const code = newShopCode();
       await c.env.DB.batch([
         c.env.DB.prepare(
-          "INSERT INTO shops (id, name, display_name, status, sort_order, created_at) VALUES (?, ?, ?, 'ACTIVE', ?, ?)",
-        ).bind(id, b.name, b.displayName, b.sortOrder, Date.now()),
+          "INSERT INTO shops (id, code, name, display_name, status, sort_order, created_at) VALUES (?, ?, ?, ?, 'ACTIVE', ?, ?)",
+        ).bind(id, code, b.name, b.displayName, b.sortOrder, Date.now()),
         c.env.DB.prepare("INSERT INTO shop_name_history (id, shop_id, display_name, valid_from, changed_by) VALUES (?, ?, ?, 0, NULL)").bind(newId(), id, b.displayName),
         auditStmt(c.env.DB, { actor: auth, action: "shop.create", targetType: "shop", targetId: id, after: b }),
       ]);
-      return c.json({ shop: { id, name: b.name, displayName: b.displayName, status: "ACTIVE", sortOrder: b.sortOrder } satisfies ShopDto }, 201);
+      return c.json({ shop: { id, code, name: b.name, displayName: b.displayName, status: "ACTIVE", sortOrder: b.sortOrder } satisfies ShopDto }, 201);
     },
   )
   .patch(
@@ -93,40 +107,48 @@ export const adminRoutes = new Hono<AppEnv>()
         displayName: z.string().trim().min(1).max(50).optional(),
         status: z.enum(SHOP_STATUSES).optional(),
         sortOrder: z.number().int().min(0).max(10_000).optional(),
+        code: shopCodeSchema.optional(),
       }),
     ),
     async (c) => {
       const auth = requireAuth(c);
       const { id } = c.req.valid("param");
       const b = c.req.valid("json");
-      const before = await c.env.DB.prepare("SELECT id, name, display_name, status, sort_order FROM shops WHERE id = ?")
+      const before = await c.env.DB.prepare("SELECT id, code, name, display_name, status, sort_order FROM shops WHERE id = ?")
         .bind(id)
         .first<ShopRow>();
       if (!before) throw notFound("店舗が見つかりません");
       const next = {
+        code: b.code ?? before.code,
         name: b.name ?? before.name,
         display_name: b.displayName ?? before.display_name,
         status: b.status ?? before.status,
         sort_order: b.sortOrder ?? before.sort_order,
       };
-      await c.env.DB.batch([
-        c.env.DB.prepare("UPDATE shops SET name = ?, display_name = ?, status = ?, sort_order = ? WHERE id = ?").bind(
-          next.name,
-          next.display_name,
-          next.status,
-          next.sort_order,
-          id,
-        ),
-        ...(next.display_name !== before.display_name ? [historyStmt(c.env.DB, auth, id, next.display_name, Date.now())] : []),
-        auditStmt(c.env.DB, {
-          actor: auth,
-          action: "shop.update",
-          targetType: "shop",
-          targetId: id,
-          before: { name: before.name, displayName: before.display_name, status: before.status, sortOrder: before.sort_order },
-          after: next,
-        }),
-      ]);
+      try {
+        await c.env.DB.batch([
+          c.env.DB.prepare("UPDATE shops SET code = ?, name = ?, display_name = ?, status = ?, sort_order = ? WHERE id = ?").bind(
+            next.code,
+            next.name,
+            next.display_name,
+            next.status,
+            next.sort_order,
+            id,
+          ),
+          ...(next.display_name !== before.display_name ? [historyStmt(c.env.DB, auth, id, next.display_name, Date.now())] : []),
+          auditStmt(c.env.DB, {
+            actor: auth,
+            action: "shop.update",
+            targetType: "shop",
+            targetId: id,
+            before: { code: before.code, name: before.name, displayName: before.display_name, status: before.status, sortOrder: before.sort_order },
+            after: next,
+          }),
+        ]);
+      } catch (e) {
+        if (e instanceof Error && e.message.includes("UNIQUE constraint failed")) throw conflict("その店舗コードはすでに使われています", "SHOP_CODE_TAKEN");
+        throw e;
+      }
       return c.json({ shop: toShopDto({ id, ...next }) });
     },
   )
@@ -373,6 +395,26 @@ export const adminRoutes = new Hono<AppEnv>()
     resetImageCacheMemo();
     return c.json({ seconds });
   })
+  // 顧客ログインの試行回数の制限(cookie ごと)。回数0で制限なし
+  .get("/settings/login-limit", async (c) => c.json(await getLoginLimit(c.env.DB)))
+  .put(
+    "/settings/login-limit",
+    zValidator(
+      "json",
+      z.object({
+        maxAttempts: z.number().int().min(0).max(MAX_LOGIN_LIMIT_ATTEMPTS),
+        windowSeconds: z.number().int().min(10).max(MAX_LOGIN_LIMIT_WINDOW),
+      }),
+    ),
+    async (c) => {
+      const auth = requireAuth(c);
+      const b = c.req.valid("json");
+      const before = await getLoginLimit(c.env.DB);
+      await c.env.DB.batch([setSettingStmt(c.env.DB, SETTING_KEYS.loginLimit, b, auth.userId), auditStmt(c.env.DB, { actor: auth, action: "settings.login_limit", targetType: "settings", targetId: SETTING_KEYS.loginLimit, before, after: b })]);
+      return c.json(b);
+    },
+  )
+
   // 受付の場所(複数設置)。追加・変更は全体管理者だけ。受付アカウントは場所に固定しない
   .get("/places", async (c) => c.json({ places: await listPlaces(c.env.DB, { includeArchived: true }) }))
   .post("/places", zValidator("json", z.object({ name: placeNameSchema, sortOrder: z.number().int().min(0).max(100000).default(0) })), async (c) => {

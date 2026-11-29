@@ -1,19 +1,13 @@
-import { ArrowLeft, UtensilsCrossed } from "lucide-react";
-import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { ChevronRight, Home, MapPin, UtensilsCrossed } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { Link, Navigate, useParams } from "react-router-dom";
 import type { PublicShopDto } from "@shared/api";
 import { ShopMenu } from "@/components/ShopMenu";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
-/**
- * ログイン不要のメニューページ(`/menu` は全店舗、`/menu/:shopId` は1店舗)。
- * URLやQRコードで配って使える。登録・ログインへの案内は出さない。
- */
-export function PublicMenuPage() {
-  const { shopId } = useParams();
-  const { settings } = useAuth();
+function usePublicShops() {
   const [shops, setShops] = useState<PublicShopDto[] | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -21,38 +15,91 @@ export function PublicMenuPage() {
       .then((r) => setShops(r.shops))
       .catch(() => setFailed(true));
   }, []);
-  const list = shops && (shopId ? shops.filter((s) => s.id === shopId) : shops);
+  return { shops, failed };
+}
+
+/** ログイン不要のページの共通の枠(上にホームへ戻るリンクを付ける) */
+function PublicFrame({ title, children }: { title: string; children: ReactNode }) {
+  const { settings } = useAuth();
   return (
     <div className="min-h-dvh">
-      <header className="bg-primary px-4 py-6 text-center text-primary-foreground">
-        <h1 className="flex items-center justify-center gap-2 text-xl font-extrabold">
-          <UtensilsCrossed className="size-5" /> {settings.festivalName} メニュー
-        </h1>
-      </header>
-      <main className="mx-auto flex max-w-3xl flex-col gap-3 px-4 py-5">
-        {shopId && (
-          <Button asChild variant="ghost" size="sm" className="self-start">
-            <Link to="/menu">
-              <ArrowLeft className="!size-4" /> すべての店舗
+      <header className="bg-primary px-4 py-5 text-primary-foreground">
+        <div className="mx-auto flex max-w-3xl items-center gap-3">
+          <Button asChild variant="secondary" size="sm" className="shrink-0">
+            <Link to="/" aria-label="ホームへ">
+              <Home className="!size-4" /> ホーム
             </Link>
           </Button>
-        )}
-        {failed && <p className="text-sm text-muted-foreground">メニューを読み込めませんでした。時間をおいて開き直してください</p>}
-        {!list && !failed && <p className="text-sm text-muted-foreground">読み込み中…</p>}
-        {list?.length === 0 && <p className="text-sm text-muted-foreground">{shopId ? "この店舗は見つかりません(営業していない可能性があります)" : "まだ店舗が登録されていません"}</p>}
-        <div className="grid items-start gap-3 md:grid-cols-2">
-          {list?.map((s) => (
-            <div key={s.id} className="flex flex-col gap-1">
-              <ShopMenu shop={s} defaultOpen={!!shopId} />
-              {!shopId && (
-                <Link to={`/menu/${s.id}`} className="self-end text-xs text-muted-foreground underline">
-                  この店舗だけのページ
-                </Link>
-              )}
-            </div>
-          ))}
+          <div className="min-w-0 flex-1 text-right">
+            <p className="truncate text-xs opacity-90">{settings.festivalName}</p>
+            <h1 className="flex items-center justify-end gap-2 truncate text-lg font-extrabold">
+              <UtensilsCrossed className="size-5 shrink-0" /> {title}
+            </h1>
+          </div>
         </div>
-      </main>
+      </header>
+      <main className="mx-auto flex max-w-3xl flex-col gap-3 px-4 py-5">{children}</main>
     </div>
   );
+}
+
+/** /shop: 店舗の一覧(店舗名・場所・紹介。メニューは載せず、店舗ごとのページへ進む) */
+export function ShopListPage() {
+  const { shops, failed } = usePublicShops();
+  return (
+    <PublicFrame title="店舗一覧">
+      {failed && <p className="text-sm text-muted-foreground">店舗を読み込めませんでした。時間をおいて開き直してください</p>}
+      {!shops && !failed && <p className="text-sm text-muted-foreground">読み込み中…</p>}
+      {shops?.length === 0 && <p className="text-sm text-muted-foreground">まだ店舗が登録されていません</p>}
+      <ul className="grid items-start gap-3 md:grid-cols-2">
+        {shops?.map((s) => (
+          <li key={s.id}>
+            <Link to={`/shop/${s.code}`} className="flex items-start gap-3 rounded-2xl bg-card p-4 shadow-sm transition-colors hover:bg-accent">
+              <span className="min-w-0 flex-1">
+                <span className="block break-words text-base font-bold">{s.name}</span>
+                {s.location && (
+                  <span className="mt-1 flex items-center gap-1 break-words text-sm text-muted-foreground">
+                    <MapPin className="size-4 shrink-0" /> {s.location}
+                  </span>
+                )}
+                {s.description && <span className="mt-2 block whitespace-pre-wrap break-words text-sm">{s.description}</span>}
+                <span className="mt-2 block text-xs font-semibold text-primary">メニューを見る</span>
+              </span>
+              <ChevronRight className="mt-1 size-5 shrink-0 text-muted-foreground" />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </PublicFrame>
+  );
+}
+
+/** /shop/店舗コード: 1店舗のメニュー */
+export function ShopMenuPage() {
+  const { code } = useParams();
+  const { shops, failed } = usePublicShops();
+  const shop = shops?.find((s) => s.code === code?.toLowerCase());
+  return (
+    <PublicFrame title={shop?.name ?? "メニュー"}>
+      <Button asChild variant="ghost" size="sm" className="self-start">
+        <Link to="/shop">
+          <ChevronRight className="!size-4 rotate-180" /> 店舗一覧
+        </Link>
+      </Button>
+      {failed && <p className="text-sm text-muted-foreground">メニューを読み込めませんでした。時間をおいて開き直してください</p>}
+      {!shops && !failed && <p className="text-sm text-muted-foreground">読み込み中…</p>}
+      {shops && !shop && <p className="text-sm text-muted-foreground">この店舗は見つかりません(営業していない可能性があります)</p>}
+      {shop && <ShopMenu shop={shop} defaultOpen />}
+    </PublicFrame>
+  );
+}
+
+/** 旧URL(/menu, /menu/…)から新しいURLへ */
+export function LegacyMenuRedirect() {
+  const { shopId } = useParams();
+  const { shops } = usePublicShops();
+  if (!shopId) return <Navigate to="/shop" replace />;
+  if (!shops) return null;
+  const s = shops.find((x) => x.id === shopId || x.code === shopId);
+  return <Navigate to={s ? `/shop/${s.code}` : "/shop"} replace />;
 }

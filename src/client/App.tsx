@@ -37,7 +37,7 @@ import { useOnline } from "@/lib/useOnline";
 import { ForgotPasswordPage, PortalLoginPage, RegisterPage, ResetPasswordPage, SetupPage } from "@/pages/AuthPages";
 
 import { LandingPage } from "@/pages/public/Landing";
-import { PublicMenuPage } from "@/pages/public/PublicMenu";
+import { LegacyMenuRedirect, ShopListPage, ShopMenuPage } from "@/pages/public/PublicMenu";
 
 const AdminCash = lazy(() => import("@/pages/admin/AdminCash").then((m) => ({ default: m.AdminCash })));
 const AdminRefunds = lazy(() => import("@/pages/admin/AdminRefunds").then((m) => ({ default: m.AdminRefunds })));
@@ -106,18 +106,18 @@ const ADMIN_NAV: NavItem[] = [
   { to: "/admin/settings", label: "設定", icon: Settings },
 ];
 const SHOP_NAV: NavItem[] = [
-  { to: "/shop", label: "売上", icon: BarChart3, end: true },
-  { to: "/shop/register", label: "レジ", icon: Calculator },
-  { to: "/shop/orders", label: "注文ステータス", icon: ChefHat },
-  { to: "/shop/cancel", label: "注文取消し", icon: Ban },
-  { to: "/shop/products", label: "商品", icon: Package },
-  { to: "/shop/sets", label: "セット", icon: Layers },
-  { to: "/shop/price-cuts", label: "値下げ", icon: Tag },
-  { to: "/shop/coupons", label: "クーポン", icon: Ticket },
-  { to: "/shop/refunds", label: "返金", icon: Undo2 },
-  { to: "/shop/balance", label: "残高照会", icon: ScanSearch },
-  { to: "/shop/staff", label: "スタッフ", icon: UsersRound },
-  { to: "/shop/settings", label: "店舗設定", icon: Settings },
+  { to: "/manager", label: "売上", icon: BarChart3, end: true },
+  { to: "/manager/register", label: "レジ", icon: Calculator },
+  { to: "/manager/orders", label: "注文ステータス", icon: ChefHat },
+  { to: "/manager/cancel", label: "注文取消し", icon: Ban },
+  { to: "/manager/products", label: "商品", icon: Package },
+  { to: "/manager/sets", label: "セット", icon: Layers },
+  { to: "/manager/price-cuts", label: "値下げ", icon: Tag },
+  { to: "/manager/coupons", label: "クーポン", icon: Ticket },
+  { to: "/manager/refunds", label: "返金", icon: Undo2 },
+  { to: "/manager/balance", label: "残高照会", icon: ScanSearch },
+  { to: "/manager/staff", label: "スタッフ", icon: UsersRound },
+  { to: "/manager/settings", label: "店舗設定", icon: Settings },
 ];
 const CLERK_NAV: NavItem[] = [
   { to: "/clerk", label: "レジ", icon: Calculator, end: true },
@@ -192,8 +192,11 @@ export default function App() {
             <Routes>
               {/* 訪問者・お客様 */}
               <Route path="/" element={<LandingPage />} />
-              <Route path="/menu" element={<PublicMenuPage />} />
-              <Route path="/menu/:shopId" element={<PublicMenuPage />} />
+              <Route path="/shop" element={<ShopListPage />} />
+              <Route path="/shop/login" element={<Navigate to="/manager/login" replace />} />
+              <Route path="/shop/:code" element={<ShopMenuPage />} />
+              <Route path="/menu" element={<LegacyMenuRedirect />} />
+              <Route path="/menu/:shopId" element={<LegacyMenuRedirect />} />
               <Route path="/login" element={<PortalLoginPage portal="customer" />} />
               <Route path="/register" element={<RegisterPage />} />
               <Route path="/forgot-password" element={<ForgotPasswordPage />} />
@@ -327,11 +330,11 @@ export default function App() {
               </Route>
 
               {/* 店舗責任者(レジも使える) */}
-              <Route path="/shop/login" element={<PortalLoginPage portal="shop" />} />
+              <Route path="/manager/login" element={<PortalLoginPage portal="shop" />} />
               <Route
-                path="/shop"
+                path="/manager"
                 element={
-                  <RoleGate roles={["SHOP_MANAGER"]} loginPath="/shop/login">
+                  <RoleGate roles={["SHOP_MANAGER"]} loginPath="/manager/login">
                     <ConsoleLayout nav={SHOP_NAV} brand="店舗管理" />
                   </RoleGate>
                 }

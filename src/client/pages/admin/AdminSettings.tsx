@@ -117,6 +117,63 @@ function ImageCacheCard() {
   );
 }
 
+/** 顧客ログインの試行回数の制限(cookie ごと)。回数を0にすると制限しない */
+function LoginLimitCard() {
+  const [max, setMax] = useState("10");
+  const [minutes, setMinutes] = useState("10");
+  const [note, setNote] = useState<string | null>(null);
+  const act = useAction();
+  useEffect(() => {
+    api<{ maxAttempts: number; windowSeconds: number }>("/admin/settings/login-limit")
+      .then((r) => {
+        setMax(String(r.maxAttempts));
+        setMinutes(String(Math.max(1, Math.round(r.windowSeconds / 60))));
+      })
+      .catch(() => undefined);
+  }, []);
+  const off = Number(max || "0") === 0;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>顧客ログインの回数制限</CardTitle>
+        <CardDescription>
+          お客様のログインに失敗できる回数を、ブラウザ(cookie)ごとに制限します。上限に達すると、設定した時間のあいだログインできません。cookie を消すと数え直しになります。回数を0にすると制限しません。店員・受付・店舗責任者・運営のログインには適用されません。
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form
+          className="flex flex-wrap items-end gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void act.run(async () => {
+              await api("/admin/settings/login-limit", { method: "PUT", body: { maxAttempts: Number(max || "0"), windowSeconds: Math.max(1, Number(minutes || "1")) * 60 } });
+              setNote("保存しました");
+            });
+          }}
+        >
+          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+            失敗できる回数
+            <Input className="w-24" inputMode="numeric" value={max} onChange={(e) => setMax(e.target.value.replace(/\D/g, ""))} aria-label="失敗できる回数(0で制限なし)" />
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+            ログインできない時間(分)
+            <Input className="w-24" inputMode="numeric" value={minutes} disabled={off} onChange={(e) => setMinutes(e.target.value.replace(/\D/g, ""))} aria-label="制限の時間(分)" />
+          </label>
+          <Button type="submit" disabled={act.pending}>
+            保存
+          </Button>
+          <Button type="button" variant="ghost" onClick={() => { setMax("10"); setMinutes("10"); }}>
+            既定(10分に10回)に戻す
+          </Button>
+        </form>
+        {off && <p className="mt-2 text-sm text-muted-foreground">制限なし(何回でもログインを試せます)</p>}
+        <ErrorText message={act.error} />
+        {note && <p className="mt-2 text-sm font-medium text-secondary-foreground">{note}</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function AdminSettings() {
   const { refresh, settings } = useAuth();
   const [c, setC] = useState<CurrencySettings>(settings.currency);
@@ -191,6 +248,7 @@ export function AdminSettings() {
     <div className="grid gap-4 md:grid-cols-2">
       <EmergencyCard />
       <ImageCacheCard />
+      <LoginLimitCard />
       <GlobalExpiryCards />
       <Card>
         <CardHeader>

@@ -9,6 +9,7 @@ export const SETTING_KEYS = {
   globalExpiry: "expiry.global",
   passwordReset: "password_reset.enabled",
   imageCacheSeconds: "images.cache_seconds",
+  loginLimit: "auth.customer_login_limit",
   publicBaseUrl: "mail.public_base_url",
 } as const;
 
@@ -68,4 +69,13 @@ export function resetImageCacheMemo() {
 /** 画像の Cache-Control。0なら毎回確認(ETag で変わっていなければ中身は送り直さない) */
 export function imageCacheControl(seconds: number, visibility: "public" | "private" = "public"): string {
   return seconds > 0 ? `${visibility}, max-age=${seconds}, immutable` : `${visibility}, no-cache`;
+}
+
+/** 顧客ログインの試行回数の制限。既定は10分に10回まで。maxAttempts が 0 なら制限しない */
+export const DEFAULT_LOGIN_LIMIT = { maxAttempts: 10, windowSeconds: 600 };
+export const MAX_LOGIN_LIMIT_ATTEMPTS = 1000;
+export const MAX_LOGIN_LIMIT_WINDOW = 86_400;
+export async function getLoginLimit(db: D1Database): Promise<{ maxAttempts: number; windowSeconds: number }> {
+  const saved = await getSetting<Partial<{ maxAttempts: number; windowSeconds: number }>>(db, SETTING_KEYS.loginLimit, {});
+  return { ...DEFAULT_LOGIN_LIMIT, ...saved };
 }

@@ -20,3 +20,4 @@ export const forbidden = (message = "この操作を行う権限がありませ�
   new ApiError(403, code, message);
 export const notFound = (message = "対象が見つかりません", code = "NOT_FOUND") => new ApiError(404, code, message);
 export const conflict = (message: string, code = "CONFLICT", details?: unknown) => new ApiError(409, code, message, details);
+export const tooManyRequests = (message: string, code = "RATE_LIMITED") => new ApiError(429, code, message);

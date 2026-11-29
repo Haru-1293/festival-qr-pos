@@ -132,8 +132,18 @@ expect "場所は変わらない" "3年A組・中庭テント" "$(publoc)"
 req $MGR PUT /api/shops/$SA/description "{\"description\":\"\",\"location\":\"$(python3 -c 'print("あ"*61)')\"}"; check "61文字の場所は不可" 400
 req $CLERK PUT /api/shops/$SA/description '{"description":"","location":"x"}'; check "店員は場所を変えられない" 403
 req $MGR PUT /api/shops/$SA/description '{"description":"","location":""}'; check "空にして消す" 200; expect "場所は null" None "$(publoc)"
-curl -s -o /dev/null -w '%{http_code}' $BASE/menu > $TMP/code; check "メニューページはログイン不要で開ける" 200
-curl -s -o /dev/null -w '%{http_code}' $BASE/menu/$SA > $TMP/code; check "店舗ごとのメニューページ" 200
+echo "== 店舗コードと公開ページ =="
+req $ADMIN GET /api/admin/shops; CODE_A=$(jget "['shops'][0]['code']"); CODE_B=$(jget "['shops'][1]['code']")
+expect "店舗コードは自動で振られる(英数字)" 1 "$(python3 -I -c "import re;print(1 if re.fullmatch(r'[a-z0-9]{6,}','$CODE_A') else 0)")"
+req $ANON GET /api/public/shops; expect "公開の店舗一覧にも店舗コード" "$CODE_A" "$(jget "['shops'][0]['code']")"
+req $MGR PATCH /api/admin/shops/$SA '{"code":"yakisoba"}'; check "店舗責任者は店舗コードを変えられない" 403
+req $ADMIN PATCH /api/admin/shops/$SA '{"code":"A"}'; check "短すぎる・不正な店舗コードは400" 400
+req $ADMIN PATCH /api/admin/shops/$SA '{"code":"has space"}'; check "空白入りは400" 400
+req $ADMIN PATCH /api/admin/shops/$SA '{"code":"3A-Yaki"}'; check "店舗コードを変更(大文字は小文字に)" 200; expect "小文字になる" 3a-yaki "$(jget "['shop']['code']")"
+req $ADMIN PATCH /api/admin/shops/$SB '{"code":"3a-yaki"}'; check "店舗コードの重複は409" 409; expect "コード" SHOP_CODE_TAKEN "$(jget "['error']['code']")"
+curl -s -o /dev/null -w '%{http_code}' $BASE/shop > $TMP/code; check "店舗一覧ページはログイン不要" 200
+curl -s -o /dev/null -w '%{http_code}' $BASE/shop/3a-yaki > $TMP/code; check "店舗コードのメニューページ" 200
+curl -s -o /dev/null -w '%{http_code}' $BASE/manager/login > $TMP/code; check "店舗管理(責任者)の入口は /manager" 200
 
 echo "== メニューの説明(500文字・改行) =="
 D500=$(python3 -c 'print("あ"*250+"\\n"+"い"*249)')

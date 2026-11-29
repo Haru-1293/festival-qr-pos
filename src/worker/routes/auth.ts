@@ -9,6 +9,7 @@ import { hashPassword, sha256Hex, verifyPassword } from "../lib/crypto";
 import { badRequest, conflict, forbidden, unauthorized } from "../lib/errors";
 import { newId } from "../lib/ids";
 import { DEFAULT_EXPIRY_POLICY, getExpiryPolicy, resolveExpiry } from "../lib/expiry";
+import { assertNotLimited, clearFailures, loadLimitState, recordFailure } from "../lib/loginLimit";
 import { buildSessionStmts, clearSessionCookie, deviceLabelFrom, writeSessionCookie } from "../lib/session";
 import { capByGlobal } from "../lib/globalExpiry";
 import { currentLegalVersions } from "../lib/legal";
@@ -145,10 +146,15 @@ export const authRoutes = new Hono<AppEnv>()
         .prepare("SELECT id, role, password_hash, status FROM users WHERE login_id = ?")
         .bind(loginId)
         .first<{ id: string; role: Role; password_hash: string | null; status: string }>();
+      // 顧客(と、存在しないID)のログインだけ、cookie ごとの試行回数を制限する(管理者が設定。0なら制限なし)
+      const limited = !user || user.role === "CUSTOMER" ? await loadLimitState(c) : null;
+      await assertNotLimited(db, limited);
       const ok = await verifyPassword(password, user?.password_hash ?? null);
       if (!user || !ok || user.status !== "ACTIVE") {
+        await recordFailure(db, limited);
         throw unauthorized("IDまたはパスワードが違います", "INVALID_CREDENTIALS");
       }
+      await clearFailures(db, limited);
       const session = await buildSessionStmts(db, user, deviceLabelFrom(c));
       await db.batch([
         ...session.stmts,

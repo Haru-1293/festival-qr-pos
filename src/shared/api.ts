@@ -27,6 +27,8 @@ export interface MeResponse {
 
 export interface ShopDto {
   id: string;
+  /** お客様向けURL(/shop/店舗コード)に使う英数字 */
+  code: string;
   name: string;
   displayName: string;
   status: ShopStatus;
@@ -795,6 +797,8 @@ export interface CallBoardDto {
 
 export interface PublicShopDto {
   id: string;
+  /** お客様向けURL(/shop/店舗コード) */
+  code: string;
   name: string;
   /** 店舗の紹介文 */
   description: string | null;
@@ -864,4 +868,10 @@ export interface BalanceInquiry {
   expiresAt: number | null;
   expired: boolean;
   lastUsedAt: number | null;
+}
+
+/** 顧客ログインの試行回数の制限(cookie ごと)。maxAttempts が 0 なら制限しない */
+export interface LoginLimitSettings {
+  maxAttempts: number;
+  windowSeconds: number;
 }
