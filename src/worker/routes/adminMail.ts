@@ -4,7 +4,7 @@ import type { AppEnv } from "../env";
 import { auditStmt } from "../lib/audit";
 import { randomToken, sha256Hex, verifyPassword } from "../lib/crypto";
 import { badRequest, notFound, unauthorized } from "../lib/errors";
-import { loadAccounts, openSecret, sealSecret, sendViaAccount, type MailAccountRow, type MailSecret, type MailSlot } from "../lib/mail";
+import { explainMailError, loadAccounts, openSecret, sealSecret, sendViaAccount, type MailAccountRow, type MailSecret, type MailSlot } from "../lib/mail";
 import { buildAuthUrl, exchangeCode } from "../lib/oauth";
 import { SETTING_KEYS, getSetting, setSettingStmt } from "../lib/settings";
 import { vaultSecret } from "../lib/vault";
@@ -72,6 +72,18 @@ export function publicView(a: MailAccountRow, secret: MailSecret) {
 }
 
 /** メールの基準URL(再設定リンクとOAuth2の戻り先)。設定があればそれ、なければ今のアクセス先 */
+/** パスワード再設定メールに載せるサイトのURL。サブドメイン・ポート・サブパス(https://example.com/fes)もよい。?や#は不可 */
+export function isPublicBaseUrl(u: string): boolean {
+  if (u === "") return true;
+  if (/[\s?#]/.test(u)) return false;
+  try {
+    const x = new URL(u);
+    return (x.protocol === "https:" || x.protocol === "http:") && x.hostname.length > 0 && !x.username && !x.password;
+  } catch {
+    return false;
+  }
+}
+
 export async function baseUrl(db: D1Database, requestUrl: string): Promise<string> {
   const saved = await getSetting<string>(db, SETTING_KEYS.publicBaseUrl, "");
   return (saved || new URL(requestUrl).origin).replace(/\/+$/, "");
@@ -126,7 +138,7 @@ export const adminMailRoutes = new Hono<AppEnv>()
     });
   })
 
-  .put("/settings", zValidator("json", z.object({ passwordResetEnabled: z.boolean(), publicBaseUrl: z.string().trim().max(200).refine((u) => u === "" || /^https?:\/\/[^\s/]+$/i.test(u), "https://example.com の形式で入力してください(末尾に / は付けません)") })), async (c) => {
+  .put("/settings", zValidator("json", z.object({ passwordResetEnabled: z.boolean(), publicBaseUrl: z.string().trim().max(200).refine(isPublicBaseUrl, "https://example.com または https://example.com/fes のように、https:// から始まるURLを入力してください(?や#は使えません)") })), async (c) => {
     const auth = requireAuth(c);
     const b = c.req.valid("json");
     const db = c.env.DB;
@@ -182,7 +194,8 @@ export const adminMailRoutes = new Hono<AppEnv>()
     const secret: MailSecret = {};
     let reauthorize = false;
     if (b.auth === "PASSWORD") {
-      secret.password = b.password || curSecret.password;
+      // Googleのアプリパスワードは「abcd efgh ijkl mnop」のように空白つきで表示されるので、空白は取り除く
+      secret.password = (b.provider === "GOOGLE" ? b.password?.replace(/\s+/g, "") : b.password) || curSecret.password;
       if (!secret.password) throw badRequest(b.provider === "GOOGLE" ? "アプリパスワードを入力してください" : "パスワードを入力してください");
       if (!(next.username ?? b.fromAddress)) throw badRequest("ユーザー名を入力してください");
     } else {
@@ -245,7 +258,7 @@ export const adminMailRoutes = new Hono<AppEnv>()
     try {
       await sendViaAccount(c.env, a, { to, subject: "【テスト】メール送信の確認", text: "このメールは、メール送信の設定の確認のために送りました。届いていれば設定は正しく動いています。" });
     } catch (e) {
-      error = e instanceof Error ? e.message : "送信に失敗しました";
+      error = explainMailError(e instanceof Error ? e.message : "送信に失敗しました", a.provider);
     }
     await db.batch([
       db.prepare("UPDATE mail_accounts SET last_status = ?, last_error = ?, last_used_at = ? WHERE slot = ?").bind(error === null ? "OK" : "ERROR", error, Date.now(), slot),

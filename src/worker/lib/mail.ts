@@ -139,7 +139,7 @@ export async function sendMail(env: Pick<Bindings, "DB" | "PIN_PEPPER">, purpose
       await note(env.DB, slot, null);
       return { ok: true, via: slot, error: null };
     } catch (e) {
-      lastErr = e instanceof Error ? e.message : "送信に失敗しました";
+      lastErr = explainMailError(e instanceof Error ? e.message : "送信に失敗しました", a.provider);
       await note(env.DB, slot, lastErr);
     }
   }
@@ -149,4 +149,14 @@ export async function sendMail(env: Pick<Bindings, "DB" | "PIN_PEPPER">, purpose
 /** 送れる状態か(1つでも登録されている) */
 export async function mailConfigured(db: D1Database): Promise<boolean> {
   return (await db.prepare("SELECT 1 FROM mail_accounts LIMIT 1").first()) !== null;
+}
+
+/** ログイン拒否(535)などのとき、原因と直し方を添える */
+export function explainMailError(msg: string, provider?: string): string {
+  if (!/\b535\b|BadCredentials|Username and Password not accepted|AUTHENTICATIONFAILED/i.test(msg)) return msg;
+  const hint =
+    provider === "GOOGLE" || /gsmtp|google/i.test(msg)
+      ? "Gmailでは通常のログインパスワードは使えません。Googleアカウントで2段階認証をオンにし、「アプリパスワード」(16文字)を発行して入力してください(空白は入れても自動で取り除きます)。ユーザー名はメールアドレス全体です。Google Workspace の場合は管理者がアプリパスワードを許可している必要があります"
+      : "ユーザー名(多くはメールアドレス全体)とパスワードを確認してください。2段階認証をしているサービスでは、通常のパスワードではなくアプリ用のパスワードが必要なことがあります";
+  return `${msg}\n対処: ${hint}`;
 }

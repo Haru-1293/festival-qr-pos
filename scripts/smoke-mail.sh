@@ -113,8 +113,16 @@ req $ANON POST /api/auth/password-reset/request '{"loginId":"alice@example.com"}
 req $ADMIN PUT /api/admin/mail/settings '{"passwordResetEnabled":true,"publicBaseUrl":"https://fes.example.com"}'; check "オン+基準URL" 200
 req $MGR PUT /api/admin/mail/settings '{"passwordResetEnabled":true,"publicBaseUrl":""}'; check "責任者は変更不可" 403
 req $ADMIN PUT /api/admin/mail/settings '{"passwordResetEnabled":true,"publicBaseUrl":"javascript:x"}'; check "不正な基準URL" 400
+req $ADMIN PUT /api/admin/mail/settings '{"passwordResetEnabled":true,"publicBaseUrl":"https://fes.example.com/app/v1"}'; check "サブパスつきのURL" 200
+req $ADMIN GET /api/admin/mail; expect "サブパスが保存される" "https://fes.example.com/app/v1" "$(jget "['publicBaseUrl']")"
+req $ADMIN PUT /api/admin/mail/settings '{"passwordResetEnabled":true,"publicBaseUrl":"https://fes.example.com/app/"}'; check "末尾のスラッシュつき" 200
+req $ADMIN GET /api/admin/mail; expect "末尾のスラッシュは取り除く" "https://fes.example.com/app" "$(jget "['publicBaseUrl']")"
+req $ADMIN PUT /api/admin/mail/settings '{"passwordResetEnabled":true,"publicBaseUrl":"https://sub.fes.example.com:8443/x"}'; check "サブドメイン+ポート+パス" 200
+req $ADMIN PUT /api/admin/mail/settings '{"passwordResetEnabled":true,"publicBaseUrl":"https://fes.example.com/a?x=1"}'; check "クエリつきは不可" 400
+req $ADMIN PUT /api/admin/mail/settings '{"passwordResetEnabled":true,"publicBaseUrl":"https://fes.example.com/a b"}'; check "空白入りは不可" 400
+req $ADMIN PUT /api/admin/mail/settings '{"passwordResetEnabled":true,"publicBaseUrl":"https://fes.example.com/fes"}'; check "リンク確認用にサブパスを設定" 200
 req $ANON POST /api/auth/password-reset/request '{"loginId":"alice@example.com"}'; waitmail 4
-mailf 4 text | grep -q "https://fes.example.com/reset-password?token=" && { pass=$((pass+1)); echo "  ok   基準URLがリンクに使われる"; } || { fail=$((fail+1)); echo "  FAIL 基準URL"; }
+mailf 4 text | grep -q "https://fes.example.com/fes/reset-password?token=" && { pass=$((pass+1)); echo "  ok   基準URLがリンクに使われる"; } || { fail=$((fail+1)); echo "  FAIL 基準URL"; }
 req $ADMIN PUT /api/admin/mail/settings '{"passwordResetEnabled":true,"publicBaseUrl":""}'
 
 echo "== サブ(OAuth2)の登録と認可 =="
