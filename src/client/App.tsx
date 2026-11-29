@@ -55,6 +55,7 @@ const DiscountManager = lazy(() => import("@/pages/admin/DiscountManager").then(
 const CallBoardPage = lazy(() => import("@/pages/display/CallBoard").then((m) => ({ default: m.CallBoardPage })));
 const CustomerHistory = lazy(() => import("@/pages/my/CustomerHome").then((m) => ({ default: m.CustomerHistory })));
 const CustomerShops = lazy(() => import("@/pages/my/CustomerShops").then((m) => ({ default: m.CustomerShops })));
+const CustomerShopMenu = lazy(() => import("@/pages/my/CustomerShops").then((m) => ({ default: m.CustomerShopMenu })));
 const CustomerAccount = lazy(() => import("@/pages/my/CustomerHome").then((m) => ({ default: m.CustomerAccount })));
 const CustomerHome = lazy(() => import("@/pages/my/CustomerHome").then((m) => ({ default: m.CustomerHome })));
 const BalanceInquiry = lazy(() => import("@/pages/balance/BalanceInquiry").then((m) => ({ default: m.BalanceInquiry })));
@@ -216,6 +217,7 @@ export default function App() {
               >
                 <Route index element={<CustomerHome />} />
                 <Route path="shops" element={<CustomerShops />} />
+                <Route path="shops/:code" element={<CustomerShopMenu />} />
                 <Route path="history" element={<CustomerHistory />} />
                 <Route path="account" element={<CustomerAccount />} />
               </Route>

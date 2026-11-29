@@ -45,9 +45,18 @@ function PublicFrame({ title, children }: { title: string; children: ReactNode }
 
 /** /shop: 店舗の一覧(店舗名・場所・紹介。メニューは載せず、店舗ごとのページへ進む) */
 export function ShopListPage() {
-  const { shops, failed } = usePublicShops();
   return (
     <PublicFrame title="店舗一覧">
+      <ShopListContent base="/shop" />
+    </PublicFrame>
+  );
+}
+
+/** 店舗一覧の中身(/shop と、マイページの /my/shops で共通。base は店舗ごとのページの手前のパス) */
+export function ShopListContent({ base }: { base: string }) {
+  const { shops, failed } = usePublicShops();
+  return (
+    <>
       {failed && <p className="text-sm text-muted-foreground">店舗を読み込めませんでした。時間をおいて開き直してください</p>}
       {!shops && !failed && <p className="text-sm text-muted-foreground">読み込み中…</p>}
       {shops?.length === 0 && <p className="text-sm text-muted-foreground">まだ店舗が登録されていません</p>}
@@ -58,7 +67,7 @@ export function ShopListPage() {
               <h2 className="pt-2 text-sm font-bold text-muted-foreground md:col-span-2">{s.group ?? "その他"}</h2>
             )}
             <div>
-            <Link to={`/shop/${s.code}`} className="flex items-start gap-3 rounded-2xl bg-card p-4 shadow-sm transition-colors hover:bg-accent">
+            <Link to={`${base}/${s.code}`} className="flex items-start gap-3 rounded-2xl bg-card p-4 shadow-sm transition-colors hover:bg-accent">
               <span className="min-w-0 flex-1">
                 <span className="block break-words text-base font-bold">{s.name}</span>
                 {s.location && (
@@ -75,19 +84,31 @@ export function ShopListPage() {
           </li>
         ))}
       </ul>
-    </PublicFrame>
+    </>
   );
 }
 
 /** /shop/店舗コード: 1店舗のメニュー */
 export function ShopMenuPage() {
   const { code } = useParams();
-  const { shops, failed } = usePublicShops();
+  const { shops } = usePublicShops();
   const shop = shops?.find((s) => s.code === code?.toLowerCase());
   return (
     <PublicFrame title={shop?.name ?? "メニュー"}>
+      <ShopMenuContent base="/shop" />
+    </PublicFrame>
+  );
+}
+
+/** 1店舗のメニューの中身(/shop/:code と /my/shops/:code で共通) */
+export function ShopMenuContent({ base }: { base: string }) {
+  const { code } = useParams();
+  const { shops, failed } = usePublicShops();
+  const shop = shops?.find((s) => s.code === code?.toLowerCase());
+  return (
+    <>
       <Button asChild variant="ghost" size="sm" className="self-start">
-        <Link to="/shop">
+        <Link to={base}>
           <ChevronRight className="!size-4 rotate-180" /> 店舗一覧
         </Link>
       </Button>
@@ -95,7 +116,7 @@ export function ShopMenuPage() {
       {!shops && !failed && <p className="text-sm text-muted-foreground">読み込み中…</p>}
       {shops && !shop && <p className="text-sm text-muted-foreground">この店舗は見つかりません(営業していない可能性があります)</p>}
       {shop && <ShopMenu shop={shop} defaultOpen />}
-    </PublicFrame>
+    </>
   );
 }
 
