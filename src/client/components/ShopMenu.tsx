@@ -40,7 +40,7 @@ export function ShopMenu({ shop, defaultOpen = false }: { shop: PublicShopDto; d
         </button>
         {shop.callBoard && (
           <Button asChild variant="outline" size="sm" className="my-2 ml-auto mr-3 shrink-0">
-            <Link to={`/board/${shop.id}`}>
+            <Link to={`/board/${shop.code}`}>
               <Monitor className="!size-4" /> 呼び出し状況を見る
             </Link>
           </Button>

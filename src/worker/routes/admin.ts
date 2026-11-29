@@ -2,7 +2,7 @@ import { vaultSecret } from "../lib/vault";
 import { zv as zValidator } from "../lib/validate";
 import { Hono } from "hono";
 import { z } from "zod";
-import type { ExpiryPolicy, ReceptionQrIssued, ShopDto } from "@shared/api";
+import type { ShopGroupDto, ExpiryPolicy, ReceptionQrIssued, ShopDto } from "@shared/api";
 import { DEFAULT_CURRENCY } from "@shared/currency";
 import { ROLES, SHOP_STATUSES } from "@shared/roles";
 import type { AppEnv } from "../env";
@@ -31,11 +31,19 @@ function newShopCode(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(6));
   return Array.from(bytes, (b) => chars[b % chars.length]).join("");
 }
+const groupNameSchema = z.string().trim().min(1, "グループの名前を入力してください").max(30, "30文字以内にしてください");
+async function listGroups(db: D1Database): Promise<ShopGroupDto[]> {
+  const { results } = await db
+    .prepare("SELECT g.id, g.name, g.sort_order, (SELECT COUNT(*) FROM shops s WHERE s.group_id = g.id) AS n FROM shop_groups g ORDER BY g.sort_order, g.name")
+    .all<{ id: string; name: string; sort_order: number; n: number }>();
+  return results.map((r) => ({ id: r.id, name: r.name, sortOrder: r.sort_order, shopCount: r.n }));
+}
 const placeNameSchema = z.string().trim().min(1, "場所の名前を入力してください").max(30, "30文字以内にしてください");
 const idParam = zValidator("param", z.object({ id: idSchema }));
 
 interface ShopRow {
   code: string;
+  group_id: string | null;
   id: string;
   name: string;
   display_name: string;
@@ -45,6 +53,7 @@ interface ShopRow {
 const toShopDto = (r: ShopRow): ShopDto => ({
   id: r.id,
   code: r.code,
+  groupId: r.group_id,
   name: r.name,
   displayName: r.display_name,
   status: r.status,
@@ -68,7 +77,7 @@ export const adminRoutes = new Hono<AppEnv>()
   // ---------- 店舗 ----------
   .get("/shops", async (c) => {
     const { results } = await c.env.DB.prepare(
-      "SELECT id, code, name, display_name, status, sort_order FROM shops ORDER BY sort_order, created_at",
+      "SELECT s.id, s.code, s.group_id, s.name, s.display_name, s.status, s.sort_order FROM shops s LEFT JOIN shop_groups g ON g.id = s.group_id ORDER BY g.id IS NULL, g.sort_order, g.name, s.sort_order, s.created_at",
     ).all<ShopRow>();
     return c.json({ shops: results.map(toShopDto) });
   })
@@ -94,7 +103,7 @@ export const adminRoutes = new Hono<AppEnv>()
         c.env.DB.prepare("INSERT INTO shop_name_history (id, shop_id, display_name, valid_from, changed_by) VALUES (?, ?, ?, 0, NULL)").bind(newId(), id, b.displayName),
         auditStmt(c.env.DB, { actor: auth, action: "shop.create", targetType: "shop", targetId: id, after: b }),
       ]);
-      return c.json({ shop: { id, code, name: b.name, displayName: b.displayName, status: "ACTIVE", sortOrder: b.sortOrder } satisfies ShopDto }, 201);
+      return c.json({ shop: { id, code, groupId: null, name: b.name, displayName: b.displayName, status: "ACTIVE", sortOrder: b.sortOrder } satisfies ShopDto }, 201);
     },
   )
   .patch(
@@ -108,18 +117,24 @@ export const adminRoutes = new Hono<AppEnv>()
         status: z.enum(SHOP_STATUSES).optional(),
         sortOrder: z.number().int().min(0).max(10_000).optional(),
         code: shopCodeSchema.optional(),
+        groupId: z.string().length(26).nullable().optional(),
       }),
     ),
     async (c) => {
       const auth = requireAuth(c);
       const { id } = c.req.valid("param");
       const b = c.req.valid("json");
-      const before = await c.env.DB.prepare("SELECT id, code, name, display_name, status, sort_order FROM shops WHERE id = ?")
+      const before = await c.env.DB.prepare("SELECT id, code, group_id, name, display_name, status, sort_order FROM shops WHERE id = ?")
         .bind(id)
         .first<ShopRow>();
       if (!before) throw notFound("店舗が見つかりません");
+      if (b.groupId) {
+        const g = await c.env.DB.prepare("SELECT 1 AS x FROM shop_groups WHERE id = ?").bind(b.groupId).first();
+        if (!g) throw notFound("グループが見つかりません");
+      }
       const next = {
         code: b.code ?? before.code,
+        group_id: b.groupId === undefined ? before.group_id : b.groupId,
         name: b.name ?? before.name,
         display_name: b.displayName ?? before.display_name,
         status: b.status ?? before.status,
@@ -127,8 +142,9 @@ export const adminRoutes = new Hono<AppEnv>()
       };
       try {
         await c.env.DB.batch([
-          c.env.DB.prepare("UPDATE shops SET code = ?, name = ?, display_name = ?, status = ?, sort_order = ? WHERE id = ?").bind(
+          c.env.DB.prepare("UPDATE shops SET code = ?, group_id = ?, name = ?, display_name = ?, status = ?, sort_order = ? WHERE id = ?").bind(
             next.code,
+            next.group_id,
             next.name,
             next.display_name,
             next.status,
@@ -141,7 +157,7 @@ export const adminRoutes = new Hono<AppEnv>()
             action: "shop.update",
             targetType: "shop",
             targetId: id,
-            before: { code: before.code, name: before.name, displayName: before.display_name, status: before.status, sortOrder: before.sort_order },
+            before: { code: before.code, groupId: before.group_id, name: before.name, displayName: before.display_name, status: before.status, sortOrder: before.sort_order },
             after: next,
           }),
         ]);
@@ -152,6 +168,55 @@ export const adminRoutes = new Hono<AppEnv>()
       return c.json({ shop: toShopDto({ id, ...next }) });
     },
   )
+
+  // ---------- 店舗のグループ(学年ごと、など。グループなしの店舗もよい) ----------
+  .get("/shop-groups", async (c) => c.json({ groups: await listGroups(c.env.DB) }))
+  .post("/shop-groups", zValidator("json", z.object({ name: groupNameSchema, sortOrder: z.number().int().min(0).max(10_000).default(0) })), async (c) => {
+    const auth = requireAuth(c);
+    const b = c.req.valid("json");
+    const id = newId();
+    try {
+      await c.env.DB.batch([
+        c.env.DB.prepare("INSERT INTO shop_groups (id, name, sort_order, created_at) VALUES (?, ?, ?, ?)").bind(id, b.name, b.sortOrder, Date.now()),
+        auditStmt(c.env.DB, { actor: auth, action: "shop_group.create", targetType: "shop_group", targetId: id, after: b }),
+      ]);
+    } catch (e) {
+      if (e instanceof Error && e.message.includes("UNIQUE constraint failed")) throw conflict("同じ名前のグループがあります", "GROUP_NAME_TAKEN");
+      throw e;
+    }
+    return c.json({ id }, 201);
+  })
+  .patch("/shop-groups/:id", idParam, zValidator("json", z.object({ name: groupNameSchema.optional(), sortOrder: z.number().int().min(0).max(10_000).optional() })), async (c) => {
+    const auth = requireAuth(c);
+    const { id } = c.req.valid("param");
+    const b = c.req.valid("json");
+    const cur = (await listGroups(c.env.DB)).find((g) => g.id === id);
+    if (!cur) throw notFound("グループが見つかりません");
+    const next = { name: b.name ?? cur.name, sortOrder: b.sortOrder ?? cur.sortOrder };
+    try {
+      await c.env.DB.batch([
+        c.env.DB.prepare("UPDATE shop_groups SET name = ?, sort_order = ? WHERE id = ?").bind(next.name, next.sortOrder, id),
+        auditStmt(c.env.DB, { actor: auth, action: "shop_group.update", targetType: "shop_group", targetId: id, before: { name: cur.name, sortOrder: cur.sortOrder }, after: next }),
+      ]);
+    } catch (e) {
+      if (e instanceof Error && e.message.includes("UNIQUE constraint failed")) throw conflict("同じ名前のグループがあります", "GROUP_NAME_TAKEN");
+      throw e;
+    }
+    return c.json({ ok: true });
+  })
+  // グループを消すと、所属していた店舗は「グループなし」になる(店舗は消えない)
+  .delete("/shop-groups/:id", idParam, async (c) => {
+    const auth = requireAuth(c);
+    const { id } = c.req.valid("param");
+    const cur = (await listGroups(c.env.DB)).find((g) => g.id === id);
+    if (!cur) throw notFound("グループが見つかりません");
+    await c.env.DB.batch([
+      c.env.DB.prepare("UPDATE shops SET group_id = NULL WHERE group_id = ?").bind(id),
+      c.env.DB.prepare("DELETE FROM shop_groups WHERE id = ?").bind(id),
+      auditStmt(c.env.DB, { actor: auth, action: "shop_group.delete", targetType: "shop_group", targetId: id, before: { name: cur.name, shopCount: cur.shopCount } }),
+    ]);
+    return c.json({ ok: true });
+  })
 
   // ---------- ユーザー ----------
   .get(

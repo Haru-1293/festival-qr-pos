@@ -52,8 +52,12 @@ export function ShopListPage() {
       {!shops && !failed && <p className="text-sm text-muted-foreground">読み込み中…</p>}
       {shops?.length === 0 && <p className="text-sm text-muted-foreground">まだ店舗が登録されていません</p>}
       <ul className="grid items-start gap-3 md:grid-cols-2">
-        {shops?.map((s) => (
-          <li key={s.id}>
+        {shops?.map((s, i) => (
+          <li key={s.id} className="contents">
+            {shops.some((x) => x.group) && (i === 0 || shops[i - 1].group !== s.group) && (
+              <h2 className="pt-2 text-sm font-bold text-muted-foreground md:col-span-2">{s.group ?? "その他"}</h2>
+            )}
+            <div>
             <Link to={`/shop/${s.code}`} className="flex items-start gap-3 rounded-2xl bg-card p-4 shadow-sm transition-colors hover:bg-accent">
               <span className="min-w-0 flex-1">
                 <span className="block break-words text-base font-bold">{s.name}</span>
@@ -67,6 +71,7 @@ export function ShopListPage() {
               </span>
               <ChevronRight className="mt-1 size-5 shrink-0 text-muted-foreground" />
             </Link>
+            </div>
           </li>
         ))}
       </ul>

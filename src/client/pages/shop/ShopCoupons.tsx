@@ -8,7 +8,7 @@ import { useAuth } from "@/lib/auth";
 export function ShopCoupons({ shopId }: { shopId: string }) {
   const { me } = useAuth();
   const [coupons, setCoupons] = useState<CouponDto[]>([]);
-  const shop: ShopDto = { id: shopId, name: me?.user.shopName ?? "自店舗", displayName: me?.user.shopName ?? "自店舗", code: "", status: "ACTIVE", sortOrder: 0 };
+  const shop: ShopDto = { id: shopId, name: me?.user.shopName ?? "自店舗", displayName: me?.user.shopName ?? "自店舗", code: "", groupId: null, status: "ACTIVE", sortOrder: 0 };
   const load = useCallback(async () => {
     setCoupons((await api<{ coupons: CouponDto[] }>(`/shop-coupons/${shopId}`)).coupons);
   }, [shopId]);

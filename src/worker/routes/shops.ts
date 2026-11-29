@@ -49,9 +49,9 @@ export const shopRoutes = new Hono<AppEnv>()
     const auth = requireAuth(c);
     const { shopId } = c.req.valid("param");
     assertShopAccess(auth, shopId);
-    const r = await c.env.DB.prepare("SELECT description, location FROM shops WHERE id = ?").bind(shopId).first<{ description: string | null; location: string | null }>();
+    const r = await c.env.DB.prepare("SELECT code, description, location FROM shops WHERE id = ?").bind(shopId).first<{ code: string; description: string | null; location: string | null }>();
     if (!r) throw notFound("店舗が見つかりません");
-    return c.json({ description: r.description ?? "", location: r.location ?? "" });
+    return c.json({ code: r.code, description: r.description ?? "", location: r.location ?? "" });
   })
   .put("/:shopId/description", shopParam, zValidator("json", z.object({ description: z.string().trim().max(500, "紹介文は500文字以内にしてください"), location: z.string().trim().max(60, "場所は60文字以内にしてください").optional() })), async (c) => {
     const auth = requireAuth(c);

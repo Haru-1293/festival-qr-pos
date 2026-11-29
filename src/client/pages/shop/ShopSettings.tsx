@@ -96,7 +96,7 @@ function ShopNameCard({ shopId }: { shopId: string }) {
 }
 
 /** 店舗の紹介文(お客様のメニュー画面の店舗名の下に出る) */
-function ShopDescriptionCard({ shopId }: { shopId: string }) {
+export function ShopDescriptionCard({ shopId }: { shopId: string }) {
   const [saved, setSaved] = useState("");
   const [text, setText] = useState("");
   const [savedLoc, setSavedLoc] = useState("");
@@ -165,7 +165,11 @@ export function ShopSettings({ shopId }: { shopId: string }) {
       }
     });
   };
-  const boardUrl = `${window.location.origin}/board/${shopId}`;
+  const [shopCode, setShopCode] = useState(shopId);
+  useEffect(() => {
+    api<{ code: string }>(`/shops/${shopId}/description`).then((r) => setShopCode(r.code)).catch(() => undefined);
+  }, [shopId]);
+  const boardUrl = `${window.location.origin}/board/${shopCode}`;
   return (
     <div className="flex flex-col gap-4">
       <ShopNameCard shopId={shopId} />
@@ -243,7 +247,7 @@ export function ShopSettings({ shopId }: { shopId: string }) {
                 <Copy /> {copied ? "コピーしました" : "アドレスをコピー"}
               </Button>
               <Button asChild variant="outline">
-                <Link to={`/board/${shopId}`} target="_blank" rel="noreferrer">
+                <Link to={`/board/${shopCode}`} target="_blank" rel="noreferrer">
                   <ExternalLink /> 開く
                 </Link>
               </Button>

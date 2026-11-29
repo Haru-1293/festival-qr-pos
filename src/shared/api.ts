@@ -29,6 +29,8 @@ export interface ShopDto {
   id: string;
   /** お客様向けURL(/shop/店舗コード)に使う英数字 */
   code: string;
+  /** 所属するグループ(なしは null) */
+  groupId: string | null;
   name: string;
   displayName: string;
   status: ShopStatus;
@@ -799,6 +801,8 @@ export interface PublicShopDto {
   id: string;
   /** お客様向けURL(/shop/店舗コード) */
   code: string;
+  /** グループ名(学年など。グループなしは null) */
+  group: string | null;
   name: string;
   /** 店舗の紹介文 */
   description: string | null;
@@ -874,4 +878,12 @@ export interface BalanceInquiry {
 export interface LoginLimitSettings {
   maxAttempts: number;
   windowSeconds: number;
+}
+
+/** 店舗のグループ(全体管理者が作る。学年ごと、など) */
+export interface ShopGroupDto {
+  id: string;
+  name: string;
+  sortOrder: number;
+  shopCount: number;
 }

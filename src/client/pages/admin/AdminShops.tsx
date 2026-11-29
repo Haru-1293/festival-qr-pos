@@ -1,11 +1,11 @@
 import { Store, UserPlus } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import type { ShopDto } from "@shared/api";
+import type { ShopDto, ShopGroupDto } from "@shared/api";
 import { ErrorText, Field } from "@/components/Shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
@@ -98,13 +98,16 @@ function AddManagerDialog({ shop, onClose }: { shop: ShopDto; onClose: () => voi
 export function AdminShops() {
   const confirm = useConfirm();
   const [shops, setShops] = useState<ShopDto[]>([]);
+  const [groups, setGroups] = useState<ShopGroupDto[]>([]);
   const [name, setName] = useState("");
   const [addFor, setAddFor] = useState<ShopDto | null>(null);
   const create = useAction();
   const row = useAction();
 
   const load = useCallback(async () => {
-    setShops((await api<{ shops: ShopDto[] }>("/admin/shops")).shops);
+    const [a, b] = await Promise.all([api<{ shops: ShopDto[] }>("/admin/shops"), api<{ groups: ShopGroupDto[] }>("/admin/shop-groups")]);
+    setShops(a.shops);
+    setGroups(b.groups);
   }, []);
   useEffect(() => {
     void load().catch(() => undefined);
@@ -155,8 +158,12 @@ export function AdminShops() {
         <CardContent className="flex flex-col divide-y divide-border">
           <ErrorText message={row.error} />
           {shops.length === 0 && <p className="py-2 text-sm text-muted-foreground">まだ店舗がありません</p>}
-          {shops.map((s) => (
-            <div key={s.id} className="flex items-center justify-between gap-2 py-3">
+          {shops.map((s, i) => (
+            <div key={s.id}>
+              {groups.length > 0 && (i === 0 || shops[i - 1].groupId !== s.groupId) && (
+                <p className="pb-1 pt-3 text-xs font-bold text-muted-foreground">{groups.find((g) => g.id === s.groupId)?.name ?? "グループなし"}</p>
+              )}
+              <div className="flex items-center justify-between gap-2 py-3">
               <div className="min-w-0">
                 <Link to={`/admin/shops/${s.id}`} className="block truncate font-semibold hover:underline">
                   {s.displayName}
@@ -173,11 +180,99 @@ export function AdminShops() {
                   {s.status === "ACTIVE" ? "停止" : "再開"}
                 </Button>
               </div>
+              </div>
             </div>
           ))}
         </CardContent>
       </Card>
+      <GroupsCard groups={groups} onChanged={load} />
       {addFor && <AddManagerDialog shop={addFor} onClose={() => setAddFor(null)} />}
     </div>
+  );
+}
+
+/** 店舗のグループ(学年ごと、など)。作る・名前を変える・消すのは全体管理者。グループなしの店舗もよい */
+function GroupsCard({ groups, onChanged }: { groups: ShopGroupDto[]; onChanged: () => Promise<void> }) {
+  const confirm = useConfirm();
+  const [name, setName] = useState("");
+  const [edit, setEdit] = useState<{ id: string; name: string } | null>(null);
+  const act = useAction();
+  return (
+    <Card className="md:col-span-2">
+      <CardHeader>
+        <CardTitle>店舗のグループ</CardTitle>
+        <CardDescription>学年ごと・エリアごとなど、店舗をまとめる区分です(使わなくてもかまいません)。お客様の店舗一覧ではグループごとに並びます。店舗をどのグループに入れるかは、各店舗を開いた画面で選びます。</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <ul className="flex flex-col divide-y divide-border">
+          {groups.length === 0 && <li className="py-2 text-sm text-muted-foreground">グループはまだありません</li>}
+          {groups.map((g) => (
+            <li key={g.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">
+              {edit?.id === g.id ? (
+                <>
+                  <Input aria-label="グループの名前" className="h-10 min-w-0 flex-1" maxLength={30} value={edit.name} onChange={(e) => setEdit({ id: g.id, name: e.target.value })} />
+                  <Button
+                    size="sm"
+                    disabled={act.pending || !edit.name.trim()}
+                    onClick={() =>
+                      void act.run(async () => {
+                        await api(`/admin/shop-groups/${g.id}`, { method: "PATCH", body: { name: edit.name } });
+                        setEdit(null);
+                        await onChanged();
+                      })
+                    }
+                  >
+                    保存
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setEdit(null)}>
+                    やめる
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <span className="min-w-0 flex-1 truncate font-semibold">{g.name}</span>
+                  <span className="text-xs text-muted-foreground">{g.shopCount}店舗</span>
+                  <Button size="sm" variant="outline" onClick={() => setEdit({ id: g.id, name: g.name })}>
+                    名前を変更
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={act.pending}
+                    onClick={async () => {
+                      if (!(await confirm(`グループ「${g.name}」を削除しますか?(所属する${g.shopCount}店舗は「グループなし」になります。店舗は消えません)`, { destructive: true }))) return;
+                      void act.run(async () => {
+                        await api(`/admin/shop-groups/${g.id}`, { method: "DELETE" });
+                        await onChanged();
+                      });
+                    }}
+                  >
+                    削除
+                  </Button>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+        <form
+          className="flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!name.trim()) return;
+            void act.run(async () => {
+              await api("/admin/shop-groups", { body: { name, sortOrder: groups.length } });
+              setName("");
+              await onChanged();
+            });
+          }}
+        >
+          <Input aria-label="追加するグループの名前" placeholder="グループの名前(例: 1年生)" className="h-11 min-w-0 flex-1" maxLength={30} value={name} onChange={(e) => setName(e.target.value)} />
+          <Button type="submit" disabled={act.pending || !name.trim()}>
+            追加
+          </Button>
+        </form>
+        <ErrorText message={act.error} />
+      </CardContent>
+    </Card>
   );
 }

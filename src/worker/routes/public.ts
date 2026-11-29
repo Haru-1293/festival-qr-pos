@@ -18,10 +18,10 @@ const shopParam = zValidator("param", z.object({ shopId: z.string().length(26) }
 export const publicRoutes = new Hono<AppEnv>()
   .get("/shops", async (c) => {
     const { results } = await c.env.DB
-      .prepare("SELECT id, code, display_name, description, location, use_call_board FROM shops WHERE status = 'ACTIVE' ORDER BY sort_order, display_name")
-      .all<{ id: string; code: string; display_name: string; description: string | null; location: string | null; use_call_board: number }>();
+      .prepare("SELECT s.id, s.code, s.display_name, s.description, s.location, s.use_call_board, g.name AS group_name FROM shops s LEFT JOIN shop_groups g ON g.id = s.group_id WHERE s.status = 'ACTIVE' ORDER BY g.id IS NULL, g.sort_order, g.name, s.sort_order, s.display_name")
+      .all<{ id: string; code: string; display_name: string; description: string | null; location: string | null; use_call_board: number; group_name: string | null }>();
     c.header("Cache-Control", "public, max-age=30");
-    return c.json({ shops: results.map((s) => ({ id: s.id, code: s.code, name: s.display_name, description: s.description, location: s.location, callBoard: s.use_call_board === 1 }) satisfies PublicShopDto) });
+    return c.json({ shops: results.map((s) => ({ id: s.id, code: s.code, group: s.group_name, name: s.display_name, description: s.description, location: s.location, callBoard: s.use_call_board === 1 }) satisfies PublicShopDto) });
   })
   .get("/shops/:shopId/menu", shopParam, async (c) => {
     const { shopId } = c.req.valid("param");
@@ -90,10 +90,15 @@ export const publicRoutes = new Hono<AppEnv>()
     return res;
   })
   // 呼び出しボード。店舗がオンにしているときだけ。番号だけを返す(最近の受け渡し済みは出さない)
-  .get("/shops/:shopId/board", shopParam, async (c) => {
-    const { shopId } = c.req.valid("param");
+  // 店舗は店舗コード(URLに使う)でも店舗IDでも指定できる
+  .get("/shops/:shopKey/board", zValidator("param", z.object({ shopKey: z.string().trim().toLowerCase().min(2).max(26) })), async (c) => {
+    const { shopKey } = c.req.valid("param");
     const db = c.env.DB;
-    const shop = await db.prepare("SELECT display_name, use_call_board FROM shops WHERE id = ?").bind(shopId).first<{ display_name: string; use_call_board: number }>();
+    const shop = await db
+      .prepare("SELECT id, display_name, use_call_board FROM shops WHERE (code = ? OR id = ?) AND status = 'ACTIVE'")
+      .bind(shopKey, shopKey.toUpperCase())
+      .first<{ id: string; display_name: string; use_call_board: number }>();
+    const shopId = shop?.id ?? "";
     if (!shop || shop.use_call_board !== 1) throw notFound("この店舗では呼び出しボードを使っていません");
     const { results } = await db
       .prepare(
