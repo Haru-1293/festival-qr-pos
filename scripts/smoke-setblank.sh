@@ -118,6 +118,8 @@ req $MGR GET /api/catalog/$SA/sets; check "一覧" 200
 SEG_F=$(jget "['sets'][0]['segments'][0]['id']"); SEG_D=$(jget "['sets'][0]['segments'][1]['id']"); SEG_O=$(jget "['sets'][0]['segments'][2]['id']")
 BL=$(jget "['sets'][0]['segments'][1]['items'][2]['productId']")
 expect "空項目フラグ" True "$(jget "['sets'][0]['segments'][1]['items'][2]['blank']")"
+expect "在庫管理の商品は残数が出る(コーラ)" 3 "$(jget "['sets'][0]['segments'][1]['items'][0]['stockQty']")"
+expect "空項目の残数はなし" None "$(jget "['sets'][0]['segments'][1]['items'][2]['stockQty']")"
 expect "空項目の名前" ドリンクなし "$(jget "['sets'][0]['segments'][1]['items'][2]['name']")"
 expect "空項目の追加料金は負" -100 "$(jget "['sets'][0]['segments'][1]['items'][2]['surcharge']")"
 expect "空項目の画像" True "$(jget "['sets'][0]['segments'][1]['items'][2]['imageUrl']" | python3 -I -c "import sys;print('menu-images' in sys.stdin.read())")"

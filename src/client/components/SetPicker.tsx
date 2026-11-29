@@ -101,6 +101,9 @@ export function SetPicker({ set, onAdd, onClose }: Props) {
                         <span className="text-xs font-medium text-muted-foreground">
                           {i.disabled ? "売り切れ" : i.surcharge > 0 ? `+${money(i.surcharge)}` : i.surcharge < 0 ? `−${money(-i.surcharge)}` : i.blank ? "" : "追加料金なし"}
                         </span>
+                        {!i.disabled && i.stockQty !== null && (
+                          <span className={cn("text-xs font-semibold", i.stockQty <= 5 ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground")}>残り{i.stockQty}</span>
+                        )}
                       </button>
                     );
                   })}
