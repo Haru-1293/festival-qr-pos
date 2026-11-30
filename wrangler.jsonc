@@ -21,4 +21,7 @@
   // 必要なシークレット(wrangler secret put / ダッシュボードで設定):
   //   SETUP_TOKEN  : 初回の全体管理者作成にだけ使うトークン(作成後は削除してよい)
   //   PIN_PEPPER   : 物理カードPINのハッシュに混ぜる秘密値(32文字以上のランダム文字列)
+  // 任意(メールのOAuth2の既定のクライアント。入れておくと、運営のメール設定でID・シークレットの入力を省ける。入力した値が優先):
+  //   OAUTH_GOOGLE_CLIENT_ID / OAUTH_GOOGLE_CLIENT_SECRET
+  //   OAUTH_MICROSOFT_CLIENT_ID / OAUTH_MICROSOFT_CLIENT_SECRET / OAUTH_MICROSOFT_TENANT(省略時 common)
 }

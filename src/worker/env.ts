@@ -10,6 +10,16 @@ export interface Bindings {
   PIN_PEPPER?: string;
   /** PBKDF2 の反復回数(任意。既定 10000。有料プランなら最大 100000) */
   PBKDF2_ITERATIONS?: string;
+  /**
+   * メールのOAuth2(Google / Microsoft)の既定のクライアント(任意)。ビルド変数(Workersの変数とシークレット)に入れておくと、
+   * 運営のメール設定でクライアントID・シークレットを入力しなくても、登録できる。入力した値があれば、そちらを優先する。
+   */
+  OAUTH_GOOGLE_CLIENT_ID?: string;
+  OAUTH_GOOGLE_CLIENT_SECRET?: string;
+  OAUTH_MICROSOFT_CLIENT_ID?: string;
+  OAUTH_MICROSOFT_CLIENT_SECRET?: string;
+  /** 省略時は common */
+  OAUTH_MICROSOFT_TENANT?: string;
 }
 
 export interface AuthContext {

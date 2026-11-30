@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import type { AppEnv } from "../env";
+import type { AppEnv, Bindings } from "../env";
 import { auditStmt } from "../lib/audit";
 import { randomToken, sha256Hex, verifyPassword } from "../lib/crypto";
 import { badRequest, notFound, unauthorized } from "../lib/errors";
@@ -44,6 +44,14 @@ const accountSchema = z.object({
 });
 
 const blank = (v: string | null | undefined) => (v ? v : null);
+
+/** ビルド変数に入っている、OAuth2の既定のクライアント(なければ空) */
+export function oauthDefault(env: Bindings, provider: "GOOGLE" | "MICROSOFT" | "SMTP"): { clientId: string | null; clientSecret: string | null; tenant: string | null } {
+  const t = (v: string | undefined) => (v && v.trim() ? v.trim() : null);
+  if (provider === "GOOGLE") return { clientId: t(env.OAUTH_GOOGLE_CLIENT_ID), clientSecret: t(env.OAUTH_GOOGLE_CLIENT_SECRET), tenant: null };
+  if (provider === "MICROSOFT") return { clientId: t(env.OAUTH_MICROSOFT_CLIENT_ID), clientSecret: t(env.OAUTH_MICROSOFT_CLIENT_SECRET), tenant: t(env.OAUTH_MICROSOFT_TENANT) };
+  return { clientId: null, clientSecret: null, tenant: null };
+}
 
 export function publicView(a: MailAccountRow, secret: MailSecret) {
   return {
@@ -131,6 +139,8 @@ export const adminMailRoutes = new Hono<AppEnv>()
     return c.json({
       accounts,
       vaultReady: vaultSecret(c.env) !== null,
+      // ビルド変数に既定のクライアントが入っているか(クライアントIDは画面に出してよい。シークレットは有無だけ)
+      oauthDefaults: Object.fromEntries((["GOOGLE", "MICROSOFT"] as const).map((p) => [p, { clientId: oauthDefault(c.env, p).clientId, hasSecret: !!oauthDefault(c.env, p).clientSecret, tenant: oauthDefault(c.env, p).tenant }])),
       passwordResetEnabled: await getSetting<boolean>(db, SETTING_KEYS.passwordReset, true),
       publicBaseUrl: await getSetting<string>(db, SETTING_KEYS.publicBaseUrl, ""),
       redirectUri: `${base}/api/admin/mail/oauth/callback`,
@@ -173,6 +183,7 @@ export const adminMailRoutes = new Hono<AppEnv>()
     const cur = (await loadAccounts(db)).find((r) => r.slot === slot);
     const curSecret = cur ? await openSecret(c.env, cur) : {};
 
+    const def = oauthDefault(c.env, b.provider);
     const next = {
       provider: b.provider,
       auth: b.auth,
@@ -182,8 +193,8 @@ export const adminMailRoutes = new Hono<AppEnv>()
       host: b.provider === "SMTP" ? blank(b.host) : null,
       port: b.provider === "SMTP" ? (b.port ?? null) : null,
       security: b.provider === "SMTP" ? (b.security ?? null) : null,
-      client_id: b.auth === "OAUTH2" ? blank(b.clientId) : null,
-      tenant: b.auth === "OAUTH2" && b.provider === "MICROSOFT" ? blank(b.tenant) : null,
+      client_id: b.auth === "OAUTH2" ? (blank(b.clientId) ?? def.clientId) : null,
+      tenant: b.auth === "OAUTH2" && b.provider === "MICROSOFT" ? (blank(b.tenant) ?? def.tenant) : null,
       auth_url: b.auth === "OAUTH2" && b.provider === "SMTP" ? blank(b.authUrl) : null,
       token_url: b.auth === "OAUTH2" && b.provider === "SMTP" ? blank(b.tokenUrl) : null,
       scope: b.auth === "OAUTH2" && b.provider === "SMTP" ? blank(b.scope) : null,
@@ -200,7 +211,7 @@ export const adminMailRoutes = new Hono<AppEnv>()
       if (!(next.username ?? b.fromAddress)) throw badRequest("ユーザー名を入力してください");
     } else {
       if (!next.client_id) throw badRequest("クライアントIDを入力してください");
-      secret.clientSecret = b.clientSecret || curSecret.clientSecret;
+      secret.clientSecret = b.clientSecret || curSecret.clientSecret || def.clientSecret || undefined;
       if (!secret.clientSecret) throw badRequest("クライアントシークレットを入力してください");
       // 接続先・クライアントが変わったら、これまでの認可は使えないのでやり直し
       const same =

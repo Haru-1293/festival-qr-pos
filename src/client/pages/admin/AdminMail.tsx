@@ -45,7 +45,19 @@ interface MailState {
   publicBaseUrl: string;
   redirectUri: string;
   recoveryEmail: string | null;
+  /** ビルド変数に入っている既定のOAuth2クライアント(Google / Microsoft) */
+  oauthDefaults: Record<"GOOGLE" | "MICROSOFT", { clientId: string | null; hasSecret: boolean; tenant: string | null }>;
 }
+
+type OAuthMode = "popup" | "tab";
+const MODE_KEY = "mail.oauthMode";
+const loadMode = (): OAuthMode => {
+  try {
+    return localStorage.getItem(MODE_KEY) === "tab" ? "tab" : "popup";
+  } catch {
+    return "popup";
+  }
+};
 
 const PROVIDER_LABEL: Record<Provider, string> = { GOOGLE: "Google(Gmail)", MICROSOFT: "Microsoft(Outlook / Microsoft 365)", SMTP: "その他(カスタムSMTP)" };
 const SLOT_INFO: Record<Slot, { title: string; description: string }> = {
@@ -123,10 +135,27 @@ function AccountCard({ slot, account, state, reload }: { slot: Slot; account: Ac
       await reload();
     });
   };
+  const [mode, setMode] = useState<OAuthMode>(loadMode);
+  const changeMode = (m: OAuthMode) => {
+    setMode(m);
+    try {
+      localStorage.setItem(MODE_KEY, m);
+    } catch {
+      /* 覚えられなくても動く */
+    }
+  };
   const authorize = () =>
     void authz.run(async () => {
-      const r = await api<{ url: string }>(`/admin/mail/accounts/${slot}/oauth/start`, { body: {} });
-      window.location.href = r.url;
+      // ポップアップや新しいタブはクリックの直後に開かないとブロックされるので、先に空の窓を開いてから行き先を入れる
+      const w = mode === "popup" ? window.open("about:blank", "mail-oauth", "width=520,height=720") : window.open("about:blank", "_blank");
+      try {
+        const r = await api<{ url: string }>(`/admin/mail/accounts/${slot}/oauth/start`, { body: {} });
+        if (w && !w.closed) w.location.href = r.url;
+        else window.location.href = r.url; // 開けなかったときは、この画面で進める
+      } catch (e) {
+        w?.close();
+        throw e;
+      }
     });
   const sendTest = () =>
     void test.run(async () => {
@@ -145,6 +174,9 @@ function AccountCard({ slot, account, state, reload }: { slot: Slot; account: Ac
 
   const oauth = f.auth === "OAUTH2";
   const smtp = f.provider === "SMTP";
+  const def = f.provider === "SMTP" ? null : state.oauthDefaults[f.provider];
+  const defId = def?.clientId ?? null;
+  const defSecret = !!def?.hasSecret;
   return (
     <Card className="lg:col-span-2">
       <CardHeader>
@@ -229,15 +261,24 @@ function AccountCard({ slot, account, state, reload }: { slot: Slot; account: Ac
           ) : (
             <>
               <div className="grid gap-3 sm:grid-cols-2">
-                <Field label="クライアントID">
-                  <Input value={f.clientId} onChange={(e) => set("clientId", e.target.value)} autoCapitalize="none" autoComplete="off" required />
+                <Field label="クライアントID" hint={defId ? "空欄なら、ビルド変数に設定済みのクライアントIDを使います" : undefined}>
+                  <Input value={f.clientId} onChange={(e) => set("clientId", e.target.value)} autoCapitalize="none" autoComplete="off" required={!defId} placeholder={defId ? `${defId}(ビルド変数)` : ""} />
                 </Field>
-                <Field label="クライアントシークレット" hint={account?.hasClientSecret ? "保存済みです。変えるときだけ入力してください" : undefined}>
-                  <Input type="password" value={f.clientSecret} onChange={(e) => set("clientSecret", e.target.value)} autoComplete="new-password" placeholder={account?.hasClientSecret ? "••••••••(保存済み)" : ""} />
+                <Field
+                  label="クライアントシークレット"
+                  hint={account?.hasClientSecret ? "保存済みです。変えるときだけ入力してください" : defSecret ? "空欄なら、ビルド変数に設定済みのシークレットを使います" : undefined}
+                >
+                  <Input
+                    type="password"
+                    value={f.clientSecret}
+                    onChange={(e) => set("clientSecret", e.target.value)}
+                    autoComplete="new-password"
+                    placeholder={account?.hasClientSecret ? "••••••••(保存済み)" : defSecret ? "(ビルド変数を使う)" : ""}
+                  />
                 </Field>
                 {f.provider === "MICROSOFT" && (
-                  <Field label="テナントID(任意)" hint="空欄なら common(個人・組織の両方)">
-                    <Input value={f.tenant} onChange={(e) => set("tenant", e.target.value)} autoCapitalize="none" />
+                  <Field label="テナントID(任意)" hint={def?.tenant ? "空欄なら、ビルド変数のテナントIDを使います" : "空欄なら common(個人・組織の両方)"}>
+                    <Input value={f.tenant} onChange={(e) => set("tenant", e.target.value)} autoCapitalize="none" placeholder={def?.tenant ?? ""} />
                   </Field>
                 )}
                 {smtp && (
@@ -269,9 +310,20 @@ function AccountCard({ slot, account, state, reload }: { slot: Slot; account: Ac
               {save.pending ? "保存中…" : account ? "変更を保存" : "登録する"}
             </Button>
             {account && oauth && account.auth === "OAUTH2" && (
-              <Button type="button" variant={account.authorizedAt ? "outline" : "default"} onClick={authorize} disabled={authz.pending}>
-                {account.authorizedAt ? "認可し直す" : "認可する"}
-              </Button>
+              <>
+                <Button type="button" variant={account.authorizedAt ? "outline" : "default"} onClick={authorize} disabled={authz.pending}>
+                  {account.authorizedAt ? "認可し直す" : "認可する"}
+                </Button>
+                <Select value={mode} onValueChange={(v) => changeMode(v as OAuthMode)}>
+                  <SelectTrigger className="h-11 w-48" aria-label="認可画面の開き方">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="popup">ポップアップで開く</SelectItem>
+                    <SelectItem value="tab">新しいタブで開く</SelectItem>
+                  </SelectContent>
+                </Select>
+              </>
             )}
             {account && (
               <Button type="button" variant="ghost" className="text-destructive" onClick={() => void remove()} disabled={del.pending}>
@@ -408,7 +460,35 @@ export function AdminMail() {
   useEffect(() => {
     void reload();
   }, [reload]);
-  const oauth = new URLSearchParams(window.location.search).get("oauth");
+  // 認可の結果。ポップアップ/新しいタブで開いた窓は、結果を元の画面に渡して閉じる(渡せないときはこの画面に表示する)
+  const [oauth, setOauth] = useState<string | null>(() => new URLSearchParams(window.location.search).get("oauth"));
+  useEffect(() => {
+    // 窓どうしは BroadcastChannel でやりとりする(Google等の画面を経由すると opener が切れることがあるため)。
+    // 結果の画面(この窓)は結果を送り、元の画面から受け取った合図があれば閉じる。なければ、この窓に結果を出す
+    if (typeof BroadcastChannel === "undefined") return;
+    const ch = new BroadcastChannel("mail-oauth");
+    const result = new URLSearchParams(window.location.search).get("oauth");
+    let timer: number | undefined;
+    ch.onmessage = (e: MessageEvent) => {
+      if (e.data?.type === "result" && typeof e.data.result === "string") {
+        // 元の画面(認可を始めた画面)の側
+        setOauth(e.data.result);
+        void reload();
+        ch.postMessage({ type: "ack" });
+      } else if (e.data?.type === "ack" && result) {
+        window.clearTimeout(timer);
+        window.close();
+      }
+    };
+    if (result) {
+      ch.postMessage({ type: "result", result });
+      timer = window.setTimeout(() => undefined, 1500); // 合図がなければ何もしない(この画面に結果が出ている)
+    }
+    return () => {
+      window.clearTimeout(timer);
+      ch.close();
+    };
+  }, [reload]);
   const oauthMsg: Record<string, string> = { ok: "OAuth2の認可が完了しました。テスト送信で確認してください", denied: "認可がキャンセルされました", expired: "認可の有効時間が切れました。もう一度やり直してください", error: "認可に失敗しました。設定(クライアントID・シークレット・リダイレクトURI)を確認してください" };
 
   if (loadError) return <ErrorText message={loadError} />;
