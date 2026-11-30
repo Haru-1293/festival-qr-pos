@@ -123,3 +123,11 @@ body .toastui-editor-defaultUI *:not(code):not(pre):not(code *) {
 .legal-doc th, .legal-doc td { border: 1px solid var(--border); padding: 0.4rem 0.6rem; }
 .legal-doc code { background: var(--muted); padding: 0.1rem 0.3rem; border-radius: 0.25rem; }
 .legal-doc hr { border: 0; border-top: 1px solid var(--border); margin: 1.4rem 0; }
+
+/* グラフをタップしたときに出る黒いフォーカス枠(Rechartsのsvg・図形)を出さない */
+.recharts-wrapper,
+.recharts-wrapper *,
+.recharts-surface {
+  outline: none !important;
+  -webkit-tap-highlight-color: transparent;
+}
