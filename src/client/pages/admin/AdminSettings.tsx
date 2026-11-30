@@ -174,6 +174,52 @@ function LoginLimitCard() {
   );
 }
 
+/** パスワード再設定URLの有効時間(分)。既定60分 */
+function ResetTtlCard() {
+  const [minutes, setMinutes] = useState("60");
+  const [note, setNote] = useState<string | null>(null);
+  const act = useAction();
+  useEffect(() => {
+    api<{ minutes: number }>("/admin/settings/reset-ttl")
+      .then((r) => setMinutes(String(r.minutes)))
+      .catch(() => undefined);
+  }, []);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>パスワード再設定URLの有効時間</CardTitle>
+        <CardDescription>再設定メールのURLが使える時間です(既定1時間)。過ぎると「有効期限が切れています」と表示されます。すでに送ったメールのURLの期限は変わりません。</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form
+          className="flex flex-wrap items-end gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void act.run(async () => {
+              await api("/admin/settings/reset-ttl", { method: "PUT", body: { minutes: Number(minutes || "0") } });
+              setNote("保存しました");
+            });
+          }}
+        >
+          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+            有効時間(分)
+            <Input className="w-28" inputMode="numeric" value={minutes} onChange={(e) => { setMinutes(e.target.value.replace(/\D/g, "")); setNote(null); }} aria-label="再設定URLの有効時間(分)" />
+          </label>
+          <Button type="submit" disabled={act.pending || !minutes || Number(minutes) < 1}>
+            保存
+          </Button>
+          <Button type="button" variant="ghost" onClick={() => { setMinutes("60"); setNote(null); }}>
+            既定(1時間)に戻す
+          </Button>
+        </form>
+        <p className="mt-2 text-xs text-muted-foreground">1〜10080分(最長7日)</p>
+        <ErrorText message={act.error} />
+        {note && <p className="mt-2 text-sm font-medium text-secondary-foreground">{note}</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function AdminSettings() {
   const { refresh, settings } = useAuth();
   const [c, setC] = useState<CurrencySettings>(settings.currency);
@@ -249,6 +295,7 @@ export function AdminSettings() {
       <EmergencyCard />
       <ImageCacheCard />
       <LoginLimitCard />
+      <ResetTtlCard />
       <GlobalExpiryCards />
       <Card>
         <CardHeader>

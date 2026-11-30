@@ -5,16 +5,31 @@ import { auditStmt } from "../lib/audit";
 import { hashPassword, randomToken, sha256Hex } from "../lib/crypto";
 import { badRequest } from "../lib/errors";
 import { mailConfigured, sendMail } from "../lib/mail";
-import { SETTING_KEYS, getFestivalName, getSetting } from "../lib/settings";
+import { SETTING_KEYS, formatMinutes, getFestivalName, getResetTtlMinutes, getSetting } from "../lib/settings";
 import { passwordSchema } from "../lib/validation";
 import { zv as zValidator } from "../lib/validate";
 import { baseUrl } from "./adminMail";
 
-/** 再設定URLの有効時間(1時間) */
-export const RESET_TTL_MS = 60 * 60_000;
 /** 同じアカウントへの再送の間隔と、1時間あたりの上限(メール爆撃・不正利用の対策) */
 const RESEND_GAP_MS = 60_000;
 const HOURLY_MAX = 5;
+
+export type ResetTokenState = "VALID" | "USED" | "EXPIRED" | "INVALID";
+const TOKEN_MESSAGE = {
+  USED: "このURLはすでに使用済みです。もう一度パスワードを再設定するときは、再設定を依頼し直してください(新しいURLを出すと、古いURLは使えなくなります)",
+  EXPIRED: "このURLは有効期限が切れています。もう一度、再設定を依頼してください",
+  INVALID: "このURLは無効です。メールのURLをそのまま開いているか確認し、もう一度、再設定を依頼してください",
+};
+async function tokenState(db: D1Database, hash: string): Promise<ResetTokenState> {
+  const r = await db
+    .prepare("SELECT r.used_at, r.expires_at, u.status FROM password_resets r JOIN users u ON u.id = r.user_id WHERE r.token_hash = ? AND u.role IN ('CUSTOMER','ADMIN')")
+    .bind(hash)
+    .first<{ used_at: number | null; expires_at: number; status: string }>();
+  if (!r || r.status !== "ACTIVE") return "INVALID";
+  if (r.used_at !== null) return "USED";
+  if (r.expires_at <= Date.now()) return "EXPIRED";
+  return "VALID";
+}
 
 export async function customerResetEnabled(db: D1Database): Promise<boolean> {
   return getSetting<boolean>(db, SETTING_KEYS.passwordReset, true);
@@ -46,11 +61,12 @@ export const passwordResetRoutes = new Hono<AppEnv>()
       .first<{ n: number; last: number | null }>();
     if ((recent?.n ?? 0) >= HOURLY_MAX || (recent?.last ?? 0) > now - RESEND_GAP_MS) return reply();
 
+    const ttlMinutes = await getResetTtlMinutes(db);
     const token = randomToken(32);
     await db.batch([
       // 前に出した未使用のURLは、新しいものを出した時点で使えなくする
       db.prepare("UPDATE password_resets SET used_at = ? WHERE user_id = ? AND used_at IS NULL").bind(now, user.id),
-      db.prepare("INSERT INTO password_resets (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)").bind(await sha256Hex(token), user.id, now, now + RESET_TTL_MS),
+      db.prepare("INSERT INTO password_resets (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)").bind(await sha256Hex(token), user.id, now, now + ttlMinutes * 60_000),
       auditStmt(db, { actor: null, action: "auth.password_reset_request", targetType: "user", targetId: user.id }),
     ]);
     const url = `${await baseUrl(db, c.req.url)}/reset-password?token=${token}`;
@@ -67,7 +83,7 @@ export const passwordResetRoutes = new Hono<AppEnv>()
             "下のURLから、新しいパスワードを設定してください。",
             url,
             "",
-            "このURLは発行から1時間だけ有効で、1回しか使えません。",
+            `このURLは発行から${formatMinutes(ttlMinutes)}だけ有効で、1回しか使えません。`,
             "心当たりがない場合は、このメールを破棄してください(パスワードは変わりません)。",
           ].join("\n"),
         });
@@ -77,6 +93,12 @@ export const passwordResetRoutes = new Hono<AppEnv>()
       })(),
     );
     return reply();
+  })
+
+  // URLを開いた時点で、使えるかどうかを知らせる(使用済み・期限切れ・無効を区別する)
+  .get("/check", zValidator("query", z.object({ token: z.string().min(20).max(200) })), async (c) => {
+    const { token } = c.req.valid("query");
+    return c.json({ status: await tokenState(c.env.DB, await sha256Hex(token)) });
   })
 
   .post("/confirm", zValidator("json", z.object({ token: z.string().min(20).max(200), newPassword: passwordSchema })), async (c) => {
@@ -91,8 +113,13 @@ export const passwordResetRoutes = new Hono<AppEnv>()
       )
       .bind(hash, now)
       .first<{ user_id: string }>();
-    const bad = () => badRequest("このURLは無効か、有効期限(1時間)が切れています。もう一度、再設定をご依頼ください", "RESET_TOKEN_INVALID");
-    if (!row) throw bad();
+    const bad = async () => {
+      const st = await tokenState(db, hash);
+      if (st === "USED") return badRequest(TOKEN_MESSAGE.USED, "RESET_TOKEN_USED");
+      if (st === "EXPIRED") return badRequest(TOKEN_MESSAGE.EXPIRED, "RESET_TOKEN_EXPIRED");
+      return badRequest(TOKEN_MESSAGE.INVALID, "RESET_TOKEN_INVALID");
+    };
+    if (!row) throw await bad();
     const pw = await hashPassword(newPassword);
     const valid = "SELECT 1 FROM password_resets WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?";
     // 「まだ使われていない」確認とパスワードの更新を同じ batch で行い、同時に2回使われても1回しか通らないようにする
@@ -100,7 +127,7 @@ export const passwordResetRoutes = new Hono<AppEnv>()
       db.prepare(`UPDATE users SET password_hash = ? WHERE id = ? AND EXISTS (${valid})`).bind(pw, row.user_id, hash, now),
       db.prepare("UPDATE password_resets SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?").bind(now, hash, now),
     ]);
-    if ((upd!.meta.changes ?? 0) !== 1) throw bad();
+    if ((upd!.meta.changes ?? 0) !== 1) throw await bad();
     await db.batch([
       // すべての端末のログインを終わらせる
       db.prepare("DELETE FROM sessions WHERE user_id = ?").bind(row.user_id),

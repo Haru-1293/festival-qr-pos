@@ -87,9 +87,13 @@ sleep 1.5; expect "短時間の再送はメールを出さない" 2 "$(nmail)"
 req $ANON POST /api/auth/password-reset/request '{"loginId":"nobody@example.com"}'; check "存在しないアカウントも200" 200
 sleep 1; expect "メールは出ない" 2 "$(nmail)"
 req $ANON POST /api/auth/password-reset/confirm '{"token":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","newPassword":"newpass123"}'; check "でたらめなトークン" 400
+expect "でたらめは無効" RESET_TOKEN_INVALID "$(jget "['error']['code']")"
+req $ANON GET "/api/auth/password-reset/check?token=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"; expect "確認API(無効)" INVALID "$(jget "['status']")"
 req $ANON POST /api/auth/password-reset/confirm "{\"token\":\"$T1\",\"newPassword\":\"short\"}"; check "短いパスワード" 400
 req $ANON POST /api/auth/password-reset/confirm "{\"token\":\"$T1\",\"newPassword\":\"newpass123\"}"; check "パスワードを再設定" 200
 req $ANON POST /api/auth/password-reset/confirm "{\"token\":\"$T1\",\"newPassword\":\"another123\"}"; check "同じURLは2回使えない" 400
+expect "使用済みのコード" RESET_TOKEN_USED "$(jget "['error']['code']")"
+req $ANON GET "/api/auth/password-reset/check?token=$T1"; check "確認API(使用済み)" 200; expect "状態は使用済み" USED "$(jget "['status']")"
 req $ANON POST /api/auth/login '{"loginId":"alice@example.com","password":"alicepass1"}'; check "古いパスワードは不可" 401
 req $ALICE2 POST /api/auth/login '{"loginId":"alice@example.com","password":"newpass123"}'; check "新しいパスワードでログイン" 200
 req $ALICE GET /api/auth/me; check "もとのログイン(別端末)は切れる" 401
@@ -103,7 +107,8 @@ req $ANON POST /api/auth/password-reset/request '{"loginId":"alice@example.com"}
 EXP=$(sqlv "SELECT (expires_at - created_at) FROM password_resets ORDER BY created_at DESC LIMIT 1"); expect "有効期間は3600秒" 3600000 "$EXP"
 sqlx "UPDATE password_resets SET expires_at = $(date +%s)000 - 1000 WHERE used_at IS NULL"
 req $ANON POST /api/auth/password-reset/confirm "{\"token\":\"$T2\",\"newPassword\":\"newpass456\"}"; check "期限切れは不可" 400
-expect "コード" RESET_TOKEN_INVALID "$(jget "['error']['code']")"
+expect "期限切れのコード" RESET_TOKEN_EXPIRED "$(jget "['error']['code']")"
+req $ANON GET "/api/auth/password-reset/check?token=$T2"; expect "確認API(期限切れ)" EXPIRED "$(jget "['status']")"
 
 echo "== オンオフ(顧客) =="
 req $ADMIN PUT /api/admin/mail/settings '{"passwordResetEnabled":false,"publicBaseUrl":""}'; check "オフにする" 200
@@ -180,6 +185,18 @@ sqlx "UPDATE password_resets SET created_at = created_at - 3600000"
 M=$(nmail); req $ANON POST /api/auth/password-reset/request '{"loginId":"admin"}'; sleep 1.5; expect "未登録だと送らない" "$M" "$(nmail)"
 echo "== 店員・責任者は対象外 =="
 M=$(nmail); req $ANON POST /api/auth/password-reset/request '{"loginId":"mgr-a"}'; check "200" 200; sleep 1; expect "メールは出ない" "$M" "$(nmail)"
+
+echo "== 再設定URLの有効時間(管理者が設定) =="
+req $ADMIN GET /api/admin/settings/reset-ttl; expect "既定は60分" 60 "$(jget "['minutes']")"
+req $MGR PUT /api/admin/settings/reset-ttl '{"minutes":30}'; check "責任者は変更不可" 403
+req $ADMIN PUT /api/admin/settings/reset-ttl '{"minutes":0}'; check "0分は不可" 400
+req $ADMIN PUT /api/admin/settings/reset-ttl '{"minutes":99999}'; check "長すぎは不可" 400
+req $ADMIN PUT /api/admin/settings/reset-ttl '{"minutes":90}'; check "90分に設定" 200
+sqlx "UPDATE password_resets SET created_at = created_at - 3600000"
+M=$(nmail); req $ANON POST /api/auth/password-reset/request '{"loginId":"alice@example.com"}'; waitmail $((M+1))
+expect "有効期間は90分" 5400000 "$(sqlv "SELECT (expires_at - created_at) FROM password_resets ORDER BY created_at DESC LIMIT 1")"
+mailf $((M+1)) text | grep -q "90分" && { pass=$((pass+1)); echo "  ok   本文に90分"; } || { fail=$((fail+1)); echo "  FAIL 本文の時間"; }
+req $ADMIN PUT /api/admin/settings/reset-ttl '{"minutes":60}'; check "既定に戻す" 200
 
 echo "== 登録の削除 =="
 req $ADMIN DELETE /api/admin/mail/accounts/SUB; check "サブを削除" 200

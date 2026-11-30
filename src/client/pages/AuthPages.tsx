@@ -11,7 +11,7 @@ import { expectQr } from "@/lib/qrKind";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { api } from "@/lib/api";
+import { ApiRequestError, api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction } from "@/lib/useAction";
 
@@ -374,6 +374,19 @@ export function ResetPasswordPage() {
   const [done, setDone] = useState(false);
   const { pending, error, run } = useAction();
   const [mismatch, setMismatch] = useState(false);
+  // URLを開いた時点で、使えるか(使用済み・期限切れ・無効)を調べて知らせる
+  const [state, setState] = useState<"CHECKING" | "VALID" | "USED" | "EXPIRED" | "INVALID">(token ? "CHECKING" : "INVALID");
+  useEffect(() => {
+    if (!token) return;
+    api<{ status: "VALID" | "USED" | "EXPIRED" | "INVALID" }>(`/auth/password-reset/check?token=${encodeURIComponent(token)}`)
+      .then((r) => setState(r.status))
+      .catch(() => setState("VALID")); // 調べられなくても、送信時にサーバーが判断する
+  }, [token]);
+  const blocked: Record<string, string> = {
+    USED: "このURLはすでに使用済みです。もう一度パスワードを再設定するときは、再設定を依頼し直してください(新しいURLを出すと、古いURLは使えなくなります)。",
+    EXPIRED: "このURLは有効期限が切れています。もう一度、再設定を依頼してください。",
+    INVALID: "このURLは無効です。メールのURLをそのまま開いているか確認し、もう一度、再設定を依頼してください。",
+  };
   return (
     <AuthFrame title="新しいパスワードの設定">
       {done ? (
@@ -383,8 +396,17 @@ export function ResetPasswordPage() {
             <Link to="/login">ログインへ</Link>
           </Button>
         </>
-      ) : !token ? (
-        <p className="text-sm">URLが正しくありません。メールのURLをそのまま開いてください。</p>
+      ) : state === "CHECKING" ? (
+        <p className="text-sm text-muted-foreground">確認しています…</p>
+      ) : state !== "VALID" ? (
+        <>
+          <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-3 text-sm font-medium text-destructive">
+            {blocked[state]}
+          </p>
+          <Button asChild size="lg">
+            <Link to="/login">ログインへ戻る</Link>
+          </Button>
+        </>
       ) : (
         <form
           onSubmit={(e) => {
@@ -392,7 +414,16 @@ export function ResetPasswordPage() {
             if (password !== again) return setMismatch(true);
             setMismatch(false);
             void run(async () => {
-              await api("/auth/password-reset/confirm", { body: { token, newPassword: password } });
+              try {
+                await api("/auth/password-reset/confirm", { body: { token, newPassword: password } });
+              } catch (e) {
+                // 入力している間に使えなくなった場合も、理由を出す
+                const code = e instanceof ApiRequestError ? e.code : "";
+                if (code === "RESET_TOKEN_USED") setState("USED");
+                else if (code === "RESET_TOKEN_EXPIRED") setState("EXPIRED");
+                else if (code === "RESET_TOKEN_INVALID") setState("INVALID");
+                throw e;
+              }
               setDone(true);
             });
           }}

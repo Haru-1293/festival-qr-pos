@@ -14,7 +14,7 @@ import { getExpiryPolicy, validatePolicy } from "../lib/expiry";
 import { newId } from "../lib/ids";
 import { listPlaces } from "../lib/places";
 import { historyStmt } from "../lib/shopname";
-import { DEFAULT_IMAGE_CACHE_SECONDS, MAX_IMAGE_CACHE_SECONDS, MAX_LOGIN_LIMIT_ATTEMPTS, MAX_LOGIN_LIMIT_WINDOW, SETTING_KEYS, getLoginLimit, getCurrency, getImageCacheSeconds, getOperations, resetImageCacheMemo, setSettingStmt } from "../lib/settings";
+import { DEFAULT_IMAGE_CACHE_SECONDS, MAX_IMAGE_CACHE_SECONDS, MAX_LOGIN_LIMIT_ATTEMPTS, MAX_LOGIN_LIMIT_WINDOW, MAX_RESET_TTL_MINUTES, SETTING_KEYS, getResetTtlMinutes, getLoginLimit, getCurrency, getImageCacheSeconds, getOperations, resetImageCacheMemo, setSettingStmt } from "../lib/settings";
 import { readLoginQr, buildReceptionQrIssue, createStaffUser, getUserBasic, isUniqueViolation, listUsers } from "../lib/users";
 import { nicknameSchema, passwordSchema, staffLoginIdSchema } from "../lib/validation";
 import { requireAuth, requireRole } from "../middleware/auth";
@@ -479,6 +479,19 @@ export const adminRoutes = new Hono<AppEnv>()
       return c.json(b);
     },
   )
+
+  // パスワード再設定URLの有効時間(分)。既定60分
+  .get("/settings/reset-ttl", async (c) => c.json({ minutes: await getResetTtlMinutes(c.env.DB) }))
+  .put("/settings/reset-ttl", zValidator("json", z.object({ minutes: z.number().int().min(1).max(MAX_RESET_TTL_MINUTES) })), async (c) => {
+    const auth = requireAuth(c);
+    const { minutes } = c.req.valid("json");
+    const before = await getResetTtlMinutes(c.env.DB);
+    await c.env.DB.batch([
+      setSettingStmt(c.env.DB, SETTING_KEYS.resetTtlMinutes, minutes, auth.userId),
+      auditStmt(c.env.DB, { actor: auth, action: "settings.reset_ttl", targetType: "settings", targetId: SETTING_KEYS.resetTtlMinutes, before: { minutes: before }, after: { minutes } }),
+    ]);
+    return c.json({ minutes });
+  })
 
   // 受付の場所(複数設置)。追加・変更は全体管理者だけ。受付アカウントは場所に固定しない
   .get("/places", async (c) => c.json({ places: await listPlaces(c.env.DB, { includeArchived: true }) }))

@@ -10,6 +10,7 @@ export const SETTING_KEYS = {
   passwordReset: "password_reset.enabled",
   imageCacheSeconds: "images.cache_seconds",
   loginLimit: "auth.customer_login_limit",
+  resetTtlMinutes: "password_reset.ttl_minutes",
   publicBaseUrl: "mail.public_base_url",
 } as const;
 
@@ -78,4 +79,18 @@ export const MAX_LOGIN_LIMIT_WINDOW = 86_400;
 export async function getLoginLimit(db: D1Database): Promise<{ maxAttempts: number; windowSeconds: number }> {
   const saved = await getSetting<Partial<{ maxAttempts: number; windowSeconds: number }>>(db, SETTING_KEYS.loginLimit, {});
   return { ...DEFAULT_LOGIN_LIMIT, ...saved };
+}
+
+/** パスワード再設定URLの有効時間(分)。既定は60分(1時間) */
+export const DEFAULT_RESET_TTL_MINUTES = 60;
+export const MAX_RESET_TTL_MINUTES = 10_080;
+export async function getResetTtlMinutes(db: D1Database): Promise<number> {
+  const v = await getSetting<number>(db, SETTING_KEYS.resetTtlMinutes, DEFAULT_RESET_TTL_MINUTES);
+  return Number.isInteger(v) && v >= 1 && v <= MAX_RESET_TTL_MINUTES ? v : DEFAULT_RESET_TTL_MINUTES;
+}
+/** 分を「1時間」「90分」のように読みやすくする */
+export function formatMinutes(m: number): string {
+  if (m % 1440 === 0) return `${m / 1440}日`;
+  if (m % 60 === 0) return `${m / 60}時間`;
+  return `${m}分`;
 }
