@@ -2,7 +2,8 @@ import { ImagePlus, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
-import { dataUrlToBlob, imageToDataUrl } from "@/components/print/imageUtil";
+import { ImageCropDialog } from "@/components/ImageCropDialog";
+import { dataUrlToBlob } from "@/components/print/imageUtil";
 
 /** 画像の状態。url は保存済みの画像URLまたは選んだばかりの data URL。changed=false なら保存時に画像は触らない */
 export interface MenuImageState {
@@ -23,16 +24,8 @@ export async function resolveImageKey(shopId: string, img: MenuImageState): Prom
 /** メニュー画像の選択・変更・削除。選んだ画像は縮小して手元に持ち、保存ボタンでアップロードする */
 export function MenuImagePicker({ value, onChange }: { value: MenuImageState; onChange: (v: MenuImageState) => void }) {
   const input = useRef<HTMLInputElement>(null);
-  const [error, setError] = useState<string | null>(null);
-  const pick = async (f: File | undefined) => {
-    if (!f) return;
-    setError(null);
-    try {
-      onChange({ url: await imageToDataUrl(f, 700_000), changed: true });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "画像を読み込めませんでした");
-    }
-  };
+  // 選んだ画像は、すぐには使わず、表示範囲の確認画面で位置と拡大を決めてから反映する
+  const [picked, setPicked] = useState<File | null>(null);
   return (
     <div className="flex items-center gap-3">
       <div className="flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-muted">
@@ -49,9 +42,19 @@ export function MenuImagePicker({ value, onChange }: { value: MenuImageState; on
             </Button>
           )}
         </div>
-        {error && <p className="text-xs text-destructive">{error}</p>}
-        <input ref={input} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ""; }} />
+        <input ref={input} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={(e) => { setPicked(e.target.files?.[0] ?? null); e.target.value = ""; }} />
       </div>
+      {picked && (
+        <ImageCropDialog
+          file={picked}
+          limit={700_000}
+          onCancel={() => setPicked(null)}
+          onConfirm={(url) => {
+            onChange({ url, changed: true });
+            setPicked(null);
+          }}
+        />
+      )}
     </div>
   );
 }
