@@ -9,6 +9,12 @@ import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 
+/** 店舗画像の大きさ(小・中・大)。一覧用は大きめ、メニューの見出し用はやや小さめ */
+export const SHOP_IMAGE_CLASS: Record<"list" | "head", Record<PublicShopDto["imageSize"], { cls: string; px: number }>> = {
+  list: { SMALL: { cls: "size-12", px: 48 }, MEDIUM: { cls: "size-16", px: 64 }, LARGE: { cls: "size-28", px: 112 } },
+  head: { SMALL: { cls: "size-10", px: 40 }, MEDIUM: { cls: "size-14", px: 56 }, LARGE: { cls: "size-24", px: 96 } },
+};
+
 /** 店舗名をタップするとメニュー(画像つき)が開く。トップページとマイページで共用 */
 export function ShopMenu({ shop, defaultOpen = false }: { shop: PublicShopDto; defaultOpen?: boolean }) {
   const { money } = useAuth();
@@ -26,7 +32,7 @@ export function ShopMenu({ shop, defaultOpen = false }: { shop: PublicShopDto; d
       <div className="flex flex-wrap items-center">
         <button className="flex min-w-[11rem] flex-1 basis-44 items-center gap-3 p-4 text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
           {shop.imageUrl ? (
-            <img src={shop.imageUrl} alt="" width={56} height={56} loading="lazy" className="size-14 shrink-0 rounded-xl bg-muted object-cover" />
+            <img src={shop.imageUrl} alt="" width={SHOP_IMAGE_CLASS.head[shop.imageSize].px} height={SHOP_IMAGE_CLASS.head[shop.imageSize].px} loading="lazy" className={cn("shrink-0 rounded-xl bg-muted object-cover", SHOP_IMAGE_CLASS.head[shop.imageSize].cls)} />
           ) : (
             <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary text-secondary-foreground">
               <Store className="size-5" />

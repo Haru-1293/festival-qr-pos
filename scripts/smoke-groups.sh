@@ -79,4 +79,13 @@ req $ADMIN PUT /api/shops/$S1/description '{"description":"x","imageKey":null}';
 req $ANON GET /api/public/shops; expect "外すとnull" None "$(python3 -I -c "import json;d=json.load(open('$TMP/body'));print([s for s in d['shops'] if s['id']=='$S1'][0]['imageUrl'])")"
 sleep 1
 curl -s -o /dev/null -w '%{http_code}' $BASE/api/public/menu-images/$K2 > $TMP/code; check "外した画像も消える" 404
+echo "== 店舗画像の表示サイズ =="
+req $ADMIN GET /api/admin/settings/shop-image-size; expect "既定は中" MEDIUM "$(jget "['size']")"
+req $ANON GET /api/public/shops; expect "公開にも中" MEDIUM "$(jget "['shops'][0]['imageSize']")"
+req $MGR PUT /api/admin/settings/shop-image-size '{"size":"LARGE"}'; check "責任者は変更不可" 403
+req $ADMIN PUT /api/admin/settings/shop-image-size '{"size":"HUGE"}'; check "不正な値は400" 400
+req $ADMIN PUT /api/admin/settings/shop-image-size '{"size":"LARGE"}'; check "大に設定" 200
+req $ANON GET /api/public/shops; expect "公開に大が反映" LARGE "$(jget "['shops'][0]['imageSize']")"
+req $ADMIN PUT /api/admin/settings/shop-image-size '{"size":"SMALL"}'; check "小に設定" 200
+req $ANON GET /api/public/shops; expect "公開に小が反映" SMALL "$(jget "['shops'][0]['imageSize']")"
 echo "pass=$pass fail=$fail"; [ $fail = 0 ]

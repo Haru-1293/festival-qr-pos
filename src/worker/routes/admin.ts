@@ -14,7 +14,7 @@ import { getExpiryPolicy, validatePolicy } from "../lib/expiry";
 import { newId } from "../lib/ids";
 import { listPlaces } from "../lib/places";
 import { historyStmt } from "../lib/shopname";
-import { DEFAULT_IMAGE_CACHE_SECONDS, MAX_IMAGE_CACHE_SECONDS, MAX_LOGIN_LIMIT_ATTEMPTS, MAX_LOGIN_LIMIT_WINDOW, MAX_RESET_TTL_MINUTES, SETTING_KEYS, getResetTtlMinutes, getLoginLimit, getCurrency, getImageCacheSeconds, getOperations, resetImageCacheMemo, setSettingStmt } from "../lib/settings";
+import { DEFAULT_IMAGE_CACHE_SECONDS, MAX_IMAGE_CACHE_SECONDS, MAX_LOGIN_LIMIT_ATTEMPTS, MAX_LOGIN_LIMIT_WINDOW, MAX_RESET_TTL_MINUTES, SETTING_KEYS, getShopImageSize, getResetTtlMinutes, getLoginLimit, getCurrency, getImageCacheSeconds, getOperations, resetImageCacheMemo, setSettingStmt } from "../lib/settings";
 import { readLoginQr, buildReceptionQrIssue, createStaffUser, getUserBasic, isUniqueViolation, listUsers } from "../lib/users";
 import { nicknameSchema, passwordSchema, staffLoginIdSchema } from "../lib/validation";
 import { requireAuth, requireRole } from "../middleware/auth";
@@ -491,6 +491,19 @@ export const adminRoutes = new Hono<AppEnv>()
       auditStmt(c.env.DB, { actor: auth, action: "settings.reset_ttl", targetType: "settings", targetId: SETTING_KEYS.resetTtlMinutes, before: { minutes: before }, after: { minutes } }),
     ]);
     return c.json({ minutes });
+  })
+
+  // 店舗画像の表示サイズ(小・中・大)。全店舗で共通
+  .get("/settings/shop-image-size", async (c) => c.json({ size: await getShopImageSize(c.env.DB) }))
+  .put("/settings/shop-image-size", zValidator("json", z.object({ size: z.enum(["SMALL", "MEDIUM", "LARGE"]) })), async (c) => {
+    const auth = requireAuth(c);
+    const { size } = c.req.valid("json");
+    const before = await getShopImageSize(c.env.DB);
+    await c.env.DB.batch([
+      setSettingStmt(c.env.DB, SETTING_KEYS.shopImageSize, size, auth.userId),
+      auditStmt(c.env.DB, { actor: auth, action: "settings.shop_image_size", targetType: "settings", targetId: SETTING_KEYS.shopImageSize, before: { size: before }, after: { size } }),
+    ]);
+    return c.json({ size });
   })
 
   // 受付の場所(複数設置)。追加・変更は全体管理者だけ。受付アカウントは場所に固定しない

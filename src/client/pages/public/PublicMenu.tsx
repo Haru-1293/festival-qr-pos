@@ -2,7 +2,7 @@ import { ChevronRight, Home, MapPin, UtensilsCrossed } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 import type { PublicShopDto } from "@shared/api";
-import { ShopMenu } from "@/components/ShopMenu";
+import { SHOP_IMAGE_CLASS, ShopMenu } from "@/components/ShopMenu";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -68,7 +68,7 @@ export function ShopListContent({ base }: { base: string }) {
             )}
             <div>
             <Link to={`${base}/${s.code}`} className="flex items-start gap-3 rounded-2xl bg-card p-4 shadow-sm transition-colors hover:bg-accent">
-              {s.imageUrl && <img src={s.imageUrl} alt="" width={64} height={64} loading="lazy" className="size-16 shrink-0 rounded-xl bg-muted object-cover" />}
+              {s.imageUrl && <img src={s.imageUrl} alt="" width={SHOP_IMAGE_CLASS.list[s.imageSize].px} height={SHOP_IMAGE_CLASS.list[s.imageSize].px} loading="lazy" className={`shrink-0 rounded-xl bg-muted object-cover ${SHOP_IMAGE_CLASS.list[s.imageSize].cls}`} />}
               <span className="min-w-0 flex-1">
                 <span className="block break-words text-base font-bold">{s.name}</span>
                 {s.location && (

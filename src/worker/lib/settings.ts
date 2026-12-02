@@ -11,6 +11,7 @@ export const SETTING_KEYS = {
   imageCacheSeconds: "images.cache_seconds",
   loginLimit: "auth.customer_login_limit",
   resetTtlMinutes: "password_reset.ttl_minutes",
+  shopImageSize: "shops.image_size",
   publicBaseUrl: "mail.public_base_url",
 } as const;
 
@@ -93,4 +94,11 @@ export function formatMinutes(m: number): string {
   if (m % 1440 === 0) return `${m / 1440}日`;
   if (m % 60 === 0) return `${m / 60}時間`;
   return `${m}分`;
+}
+
+/** 店舗画像の表示サイズ(お客様の店舗一覧・メニュー)。既定は中 */
+export type ShopImageSize = "SMALL" | "MEDIUM" | "LARGE";
+export async function getShopImageSize(db: D1Database): Promise<ShopImageSize> {
+  const v = await getSetting<string>(db, SETTING_KEYS.shopImageSize, "MEDIUM");
+  return v === "SMALL" || v === "LARGE" ? v : "MEDIUM";
 }

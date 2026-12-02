@@ -220,6 +220,57 @@ function ResetTtlCard() {
   );
 }
 
+/** 店舗画像の表示サイズ(小・中・大)。お客様の店舗一覧とメニューの見出しに効く */
+function ShopImageSizeCard() {
+  const [size, setSize] = useState<"SMALL" | "MEDIUM" | "LARGE">("MEDIUM");
+  const [note, setNote] = useState<string | null>(null);
+  const act = useAction();
+  useEffect(() => {
+    api<{ size: "SMALL" | "MEDIUM" | "LARGE" }>("/admin/settings/shop-image-size")
+      .then((r) => setSize(r.size))
+      .catch(() => undefined);
+  }, []);
+  const opts: { v: "SMALL" | "MEDIUM" | "LARGE"; label: string; px: number }[] = [
+    { v: "SMALL", label: "小", px: 32 },
+    { v: "MEDIUM", label: "中", px: 48 },
+    { v: "LARGE", label: "大", px: 72 },
+  ];
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>店舗画像の表示サイズ</CardTitle>
+        <CardDescription>お客様の店舗一覧とメニューに出る店舗画像の大きさです(全店舗で共通)。既定は「中」。</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="店舗画像の表示サイズ">
+          {opts.map((o) => (
+            <button
+              key={o.v}
+              type="button"
+              role="radio"
+              aria-checked={size === o.v}
+              disabled={act.pending}
+              onClick={() =>
+                void act.run(async () => {
+                  await api("/admin/settings/shop-image-size", { method: "PUT", body: { size: o.v } });
+                  setSize(o.v);
+                  setNote("保存しました");
+                })
+              }
+              className={`flex min-w-20 flex-col items-center gap-2 rounded-2xl border-2 px-4 py-3 text-sm font-bold transition-colors ${size === o.v ? "border-primary bg-secondary" : "border-border bg-card hover:bg-accent"}`}
+            >
+              <span className="rounded-lg bg-muted" style={{ width: o.px, height: o.px }} aria-hidden />
+              {o.label}
+            </button>
+          ))}
+        </div>
+        <ErrorText message={act.error} />
+        {note && <p className="mt-2 text-sm font-medium text-secondary-foreground">{note}</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function AdminSettings() {
   const { refresh, settings } = useAuth();
   const [c, setC] = useState<CurrencySettings>(settings.currency);
@@ -296,6 +347,7 @@ export function AdminSettings() {
       <ImageCacheCard />
       <LoginLimitCard />
       <ResetTtlCard />
+      <ShopImageSizeCard />
       <GlobalExpiryCards />
       <Card>
         <CardHeader>

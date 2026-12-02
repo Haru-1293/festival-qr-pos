@@ -811,6 +811,8 @@ export interface PublicShopDto {
   callBoard: boolean;
   /** 店舗の画像(なければ null) */
   imageUrl: string | null;
+  /** 店舗画像の表示サイズ(全体管理者が設定。全店舗で共通) */
+  imageSize: "SMALL" | "MEDIUM" | "LARGE";
 }
 
 export interface PublicMenuItem {

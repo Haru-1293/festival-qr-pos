@@ -5,7 +5,7 @@ import { loadSets } from "../lib/sets";
 import type { CallBoardDto, PublicMenuItem, PublicShopDto } from "@shared/api";
 import type { AppEnv } from "../env";
 import { notFound } from "../lib/errors";
-import { getImageCacheSeconds, imageCacheControl } from "../lib/settings";
+import { getImageCacheSeconds, getShopImageSize, imageCacheControl } from "../lib/settings";
 import { MENU_IMAGE_KEY, menuImageUrl, readMenuImage } from "../lib/menuImages";
 import { zv as zValidator } from "../lib/validate";
 
@@ -21,7 +21,8 @@ export const publicRoutes = new Hono<AppEnv>()
       .prepare("SELECT s.id, s.code, s.display_name, s.description, s.location, s.use_call_board, s.image_key, g.name AS group_name FROM shops s LEFT JOIN shop_groups g ON g.id = s.group_id WHERE s.status = 'ACTIVE' ORDER BY g.id IS NULL, g.sort_order, g.name, s.sort_order, s.display_name")
       .all<{ id: string; code: string; display_name: string; description: string | null; location: string | null; use_call_board: number; image_key: string | null; group_name: string | null }>();
     c.header("Cache-Control", "public, max-age=30");
-    return c.json({ shops: results.map((s) => ({ id: s.id, code: s.code, group: s.group_name, name: s.display_name, description: s.description, location: s.location, callBoard: s.use_call_board === 1, imageUrl: menuImageUrl(s.image_key) }) satisfies PublicShopDto) });
+    const imageSize = await getShopImageSize(c.env.DB);
+    return c.json({ shops: results.map((s) => ({ id: s.id, code: s.code, group: s.group_name, name: s.display_name, description: s.description, location: s.location, callBoard: s.use_call_board === 1, imageUrl: menuImageUrl(s.image_key), imageSize }) satisfies PublicShopDto) });
   })
   .get("/shops/:shopId/menu", shopParam, async (c) => {
     const { shopId } = c.req.valid("param");
