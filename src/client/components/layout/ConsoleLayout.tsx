@@ -1,8 +1,10 @@
 import { ChevronsLeft, ChevronsRight, LogOut, Menu, QrCode, type LucideIcon } from "lucide-react";
-import { useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { ROLE_LABELS } from "@shared/roles";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { LOAD_FAILED_EVENT } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useLocalStorage } from "@/lib/useLocalStorage";
 import { cn } from "@/lib/utils";
@@ -51,6 +53,28 @@ export function ConsoleLayout({ nav, brand }: { nav: NavItem[]; brand: string })
   const [collapsed, setCollapsed] = useLocalStorage("fqp.sidebar.collapsed", false);
   const [drawer, setDrawer] = useState(false);
   const loc = useLocation();
+  // 読み込みに失敗した画面は、通信が戻ったとき・タブに戻ったときに自動でもう一度読み込む(手動の再読み込みを要らなくする)
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [viewKey, setViewKey] = useState(0);
+  const reloadView = useCallback(() => {
+    setLoadFailed(false);
+    setViewKey((k) => k + 1);
+  }, []);
+  useEffect(() => setLoadFailed(false), [loc.pathname]);
+  useEffect(() => {
+    const failed = () => setLoadFailed(true);
+    const back = () => {
+      if (document.visibilityState === "visible") setLoadFailed((f) => (f ? (reloadView(), false) : f));
+    };
+    window.addEventListener(LOAD_FAILED_EVENT, failed);
+    window.addEventListener("online", back);
+    document.addEventListener("visibilitychange", back);
+    return () => {
+      window.removeEventListener(LOAD_FAILED_EVENT, failed);
+      window.removeEventListener("online", back);
+      document.removeEventListener("visibilitychange", back);
+    };
+  }, [reloadView]);
   const current = nav.find((n) => (n.end ? loc.pathname === n.to : loc.pathname === n.to || loc.pathname.startsWith(n.to + "/")));
 
   const user = me && (
@@ -133,8 +157,20 @@ export function ConsoleLayout({ nav, brand }: { nav: NavItem[]; brand: string })
             緊急停止中です{settings.emergency.message ? `:${settings.emergency.message}` : ""}(決済・チャージ・払戻しを止めています)
           </div>
         )}
+        {loadFailed && (
+          <div role="alert" className="flex flex-wrap items-center justify-center gap-2 bg-warning/20 px-4 py-2 text-center text-sm font-medium">
+            一部の読み込みに失敗しました(通信が不安定かもしれません)。
+            <button className="rounded-lg bg-card px-3 py-1 font-bold shadow-sm" onClick={reloadView}>
+              もう一度読み込む
+            </button>
+          </div>
+        )}
         <main className="mx-auto w-full max-w-[1600px] flex-1 p-3 pb-10 sm:p-5">
-          <Outlet />
+          <ErrorBoundary key={`${loc.pathname}:${viewKey}`}>
+            <Suspense fallback={<div className="p-8 text-center text-sm text-muted-foreground">読み込み中…</div>}>
+              <Outlet key={viewKey} />
+            </Suspense>
+          </ErrorBoundary>
         </main>
       </div>
 

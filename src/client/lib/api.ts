@@ -41,8 +41,33 @@ function placeHeader(): Record<string, string> {
   return id ? { "x-reception-place": id } : {};
 }
 
-/** /api への薄いラッパー。エラーはサーバーの統一形式を ApiRequestError にして投げる */
+/** 読み込み(GET)が通信エラー・サーバーエラーで最終的に失敗したときに飛ばすイベント(画面側が「読み込めませんでした」を出す) */
+export const LOAD_FAILED_EVENT = "api-load-failed";
+const RETRYABLE = new Set([0, 502, 503, 504]);
+
+/**
+ * /api への薄いラッパー。エラーはサーバーの統一形式を ApiRequestError にして投げる。
+ * 読み込み(GET)は、通信エラーやサーバーの一時的な不調なら、少し待って2回まで自動で読み直す
+ * (電波の切れ目や、タブを切り替えた直後の不調で、画面が空のままになるのを防ぐ)。
+ */
 export async function api<T>(path: string, opts: Options = {}): Promise<T> {
+  const isGet = (opts.method ?? (opts.body === undefined ? "GET" : "POST")) === "GET";
+  if (!isGet) return apiOnce<T>(path, opts);
+  let last: unknown;
+  for (let i = 0; i < 3; i++) {
+    try {
+      return await apiOnce<T>(path, opts);
+    } catch (e) {
+      last = e;
+      if (!(e instanceof ApiRequestError) || !RETRYABLE.has(e.status) || i === 2) break;
+      await new Promise((r) => setTimeout(r, 500 * (i + 1)));
+    }
+  }
+  if (last instanceof ApiRequestError && (last.status === 0 || last.status >= 500)) window.dispatchEvent(new Event(LOAD_FAILED_EVENT));
+  throw last;
+}
+
+async function apiOnce<T>(path: string, opts: Options): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`/api${path}`, {

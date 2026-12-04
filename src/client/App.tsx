@@ -26,7 +26,9 @@ import {
   UsersRound,
   Wallet,
 } from "lucide-react";
-import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { lazyRetry } from "@/lib/lazyRetry";
+import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { BrowserRouter, Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { ConsoleLayout, Page, type NavItem } from "@/components/layout/ConsoleLayout";
@@ -39,41 +41,41 @@ import { ForgotPasswordPage, PortalLoginPage, RegisterPage, ResetPasswordPage, S
 import { LandingPage } from "@/pages/public/Landing";
 import { LegacyMenuRedirect, ShopListPage, ShopMenuPage } from "@/pages/public/PublicMenu";
 
-const AdminCash = lazy(() => import("@/pages/admin/AdminCash").then((m) => ({ default: m.AdminCash })));
-const AdminRefunds = lazy(() => import("@/pages/admin/AdminRefunds").then((m) => ({ default: m.AdminRefunds })));
-const AdminLegal = lazy(() => import("@/pages/admin/AdminLegal").then((m) => ({ default: m.AdminLegal })));
-const LegalPage = lazy(() => import("@/pages/public/LegalPage").then((m) => ({ default: m.LegalPage })));
-const AdminSales = lazy(() => import("@/pages/admin/AdminSales").then((m) => ({ default: m.AdminSales })));
-const AdminMail = lazy(() => import("@/pages/admin/AdminMail").then((m) => ({ default: m.AdminMail })));
-const AdminSettings = lazy(() => import("@/pages/admin/AdminSettings").then((m) => ({ default: m.AdminSettings })));
-const AdminShopDetail = lazy(() => import("@/pages/admin/AdminShopDetail").then((m) => ({ default: m.AdminShopDetail })));
-const AdminShops = lazy(() => import("@/pages/admin/AdminShops").then((m) => ({ default: m.AdminShops })));
-const AdminUsers = lazy(() => import("@/pages/admin/AdminUsers").then((m) => ({ default: m.AdminUsers })));
-const AuditLog = lazy(() => import("@/pages/admin/AuditLog").then((m) => ({ default: m.AuditLog })));
-const CardManager = lazy(() => import("@/pages/admin/CardManager").then((m) => ({ default: m.CardManager })));
-const DiscountManager = lazy(() => import("@/pages/admin/DiscountManager").then((m) => ({ default: m.DiscountManager })));
-const CallBoardPage = lazy(() => import("@/pages/display/CallBoard").then((m) => ({ default: m.CallBoardPage })));
-const CustomerHistory = lazy(() => import("@/pages/my/CustomerHome").then((m) => ({ default: m.CustomerHistory })));
-const CustomerShops = lazy(() => import("@/pages/my/CustomerShops").then((m) => ({ default: m.CustomerShops })));
-const CustomerShopMenu = lazy(() => import("@/pages/my/CustomerShops").then((m) => ({ default: m.CustomerShopMenu })));
-const CustomerAccount = lazy(() => import("@/pages/my/CustomerHome").then((m) => ({ default: m.CustomerAccount })));
-const CustomerHome = lazy(() => import("@/pages/my/CustomerHome").then((m) => ({ default: m.CustomerHome })));
-const BalanceInquiry = lazy(() => import("@/pages/balance/BalanceInquiry").then((m) => ({ default: m.BalanceInquiry })));
-const PosCatalog = lazy(() => import("@/pages/pos/PosCatalog").then((m) => ({ default: m.PosCatalog })));
+const AdminCash = lazyRetry(() => import("@/pages/admin/AdminCash").then((m) => ({ default: m.AdminCash })));
+const AdminRefunds = lazyRetry(() => import("@/pages/admin/AdminRefunds").then((m) => ({ default: m.AdminRefunds })));
+const AdminLegal = lazyRetry(() => import("@/pages/admin/AdminLegal").then((m) => ({ default: m.AdminLegal })));
+const LegalPage = lazyRetry(() => import("@/pages/public/LegalPage").then((m) => ({ default: m.LegalPage })));
+const AdminSales = lazyRetry(() => import("@/pages/admin/AdminSales").then((m) => ({ default: m.AdminSales })));
+const AdminMail = lazyRetry(() => import("@/pages/admin/AdminMail").then((m) => ({ default: m.AdminMail })));
+const AdminSettings = lazyRetry(() => import("@/pages/admin/AdminSettings").then((m) => ({ default: m.AdminSettings })));
+const AdminShopDetail = lazyRetry(() => import("@/pages/admin/AdminShopDetail").then((m) => ({ default: m.AdminShopDetail })));
+const AdminShops = lazyRetry(() => import("@/pages/admin/AdminShops").then((m) => ({ default: m.AdminShops })));
+const AdminUsers = lazyRetry(() => import("@/pages/admin/AdminUsers").then((m) => ({ default: m.AdminUsers })));
+const AuditLog = lazyRetry(() => import("@/pages/admin/AuditLog").then((m) => ({ default: m.AuditLog })));
+const CardManager = lazyRetry(() => import("@/pages/admin/CardManager").then((m) => ({ default: m.CardManager })));
+const DiscountManager = lazyRetry(() => import("@/pages/admin/DiscountManager").then((m) => ({ default: m.DiscountManager })));
+const CallBoardPage = lazyRetry(() => import("@/pages/display/CallBoard").then((m) => ({ default: m.CallBoardPage })));
+const CustomerHistory = lazyRetry(() => import("@/pages/my/CustomerHome").then((m) => ({ default: m.CustomerHistory })));
+const CustomerShops = lazyRetry(() => import("@/pages/my/CustomerShops").then((m) => ({ default: m.CustomerShops })));
+const CustomerShopMenu = lazyRetry(() => import("@/pages/my/CustomerShops").then((m) => ({ default: m.CustomerShopMenu })));
+const CustomerAccount = lazyRetry(() => import("@/pages/my/CustomerHome").then((m) => ({ default: m.CustomerAccount })));
+const CustomerHome = lazyRetry(() => import("@/pages/my/CustomerHome").then((m) => ({ default: m.CustomerHome })));
+const BalanceInquiry = lazyRetry(() => import("@/pages/balance/BalanceInquiry").then((m) => ({ default: m.BalanceInquiry })));
+const PosCatalog = lazyRetry(() => import("@/pages/pos/PosCatalog").then((m) => ({ default: m.PosCatalog })));
 import { PlaceGate } from "@/pages/reception/PlaceGate";
-const CashPanel = lazy(() => import("@/pages/reception/CashPanel").then((m) => ({ default: m.CashPanel })));
-const ChargePanel = lazy(() => import("@/pages/reception/ChargePanel").then((m) => ({ default: m.ChargePanel })));
-const OrderCancel = lazy(() => import("@/pages/shop/OrderCancel").then((m) => ({ default: m.OrderCancel })));
-const OrdersBoard = lazy(() => import("@/pages/shop/OrdersBoard").then((m) => ({ default: m.OrdersBoard })));
-const PriceCutManager = lazy(() => import("@/pages/shop/PriceCutManager").then((m) => ({ default: m.PriceCutManager })));
-const ProductManager = lazy(() => import("@/pages/shop/ProductManager").then((m) => ({ default: m.ProductManager })));
-const RefundManager = lazy(() => import("@/pages/shop/RefundManager").then((m) => ({ default: m.RefundManager })));
-const SetManager = lazy(() => import("@/pages/shop/SetManager").then((m) => ({ default: m.SetManager })));
-const ShopCoupons = lazy(() => import("@/pages/shop/ShopCoupons").then((m) => ({ default: m.ShopCoupons })));
-const ShopDetailView = lazy(() => import("@/pages/shop/ShopDetailView").then((m) => ({ default: m.ShopDetailView })));
-const ShopSettings = lazy(() => import("@/pages/shop/ShopSettings").then((m) => ({ default: m.ShopSettings })));
-const StaffManager = lazy(() => import("@/pages/shop/StaffManager").then((m) => ({ default: m.StaffManager })));
-const StockView = lazy(() => import("@/pages/shop/StockView").then((m) => ({ default: m.StockView })));
+const CashPanel = lazyRetry(() => import("@/pages/reception/CashPanel").then((m) => ({ default: m.CashPanel })));
+const ChargePanel = lazyRetry(() => import("@/pages/reception/ChargePanel").then((m) => ({ default: m.ChargePanel })));
+const OrderCancel = lazyRetry(() => import("@/pages/shop/OrderCancel").then((m) => ({ default: m.OrderCancel })));
+const OrdersBoard = lazyRetry(() => import("@/pages/shop/OrdersBoard").then((m) => ({ default: m.OrdersBoard })));
+const PriceCutManager = lazyRetry(() => import("@/pages/shop/PriceCutManager").then((m) => ({ default: m.PriceCutManager })));
+const ProductManager = lazyRetry(() => import("@/pages/shop/ProductManager").then((m) => ({ default: m.ProductManager })));
+const RefundManager = lazyRetry(() => import("@/pages/shop/RefundManager").then((m) => ({ default: m.RefundManager })));
+const SetManager = lazyRetry(() => import("@/pages/shop/SetManager").then((m) => ({ default: m.SetManager })));
+const ShopCoupons = lazyRetry(() => import("@/pages/shop/ShopCoupons").then((m) => ({ default: m.ShopCoupons })));
+const ShopDetailView = lazyRetry(() => import("@/pages/shop/ShopDetailView").then((m) => ({ default: m.ShopDetailView })));
+const ShopSettings = lazyRetry(() => import("@/pages/shop/ShopSettings").then((m) => ({ default: m.ShopSettings })));
+const StaffManager = lazyRetry(() => import("@/pages/shop/StaffManager").then((m) => ({ default: m.StaffManager })));
+const StockView = lazyRetry(() => import("@/pages/shop/StockView").then((m) => ({ default: m.StockView })));
 
 /** 端末が回線に届いていないときの表示(ログイン画面を含むすべての画面の上に出る) */
 function OfflineBanner() {
@@ -189,6 +191,7 @@ export default function App() {
         <BrowserRouter>
           <ScrollToTop />
           <OfflineBanner />
+          <ErrorBoundary>
           <Suspense fallback={<div className="p-8 text-center text-sm text-muted-foreground">読み込み中…</div>}>
             <Routes>
               {/* 訪問者・お客様 */}
@@ -505,6 +508,7 @@ export default function App() {
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </Suspense>
+          </ErrorBoundary>
         </BrowserRouter>
       </ConfirmProvider>
     </AuthProvider>
