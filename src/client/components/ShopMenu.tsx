@@ -2,6 +2,7 @@ import { ChevronDown, MapPin, Monitor, Store } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import type { PublicMenuItem, PublicMenuSegment, PublicShopDto } from "@shared/api";
+import { PriceDelta } from "@/components/PriceDelta";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -86,7 +87,6 @@ export function ShopMenu({ shop, defaultOpen = false }: { shop: PublicShopDto; d
   );
 }
 
-const signed = (n: number, money: (n: number) => string) => (n > 0 ? `+${money(n)}` : n < 0 ? `−${money(-n)}` : "");
 
 /** セットはタップで内訳が開く(セット名 → 内訳の区分 → 選べるもの) */
 function SetEntry({ it, money }: { it: PublicMenuItem; money: (n: number) => string }) {
@@ -118,7 +118,7 @@ function SetEntry({ it, money }: { it: PublicMenuItem; money: (n: number) => str
 function SegmentEntry({ g, money }: { g: PublicMenuSegment; money: (n: number) => string }) {
   const [open, setOpen] = useState(false);
   return (
-    <div className="rounded-lg bg-muted/50">
+    <div className="rounded-lg border-2 border-input bg-card">
       <button className="flex w-full items-center gap-2 px-2.5 py-2 text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
         <span className="min-w-0 flex-1 break-words font-semibold">{g.name}</span>
         <Badge variant={g.required ? "default" : "muted"}>{g.required ? "必須" : "任意"}</Badge>
@@ -129,11 +129,11 @@ function SegmentEntry({ g, money }: { g: PublicMenuSegment; money: (n: number) =
         <ul className="flex flex-col gap-2 px-2.5 pb-2.5">
           {g.items.map((x, xi) => (
             <li key={xi} className={cn("flex items-center gap-2", x.soldOut && "opacity-50")}>
-              {x.imageUrl && <img src={x.imageUrl} alt="" width={40} height={40} loading="lazy" decoding="async" className="size-10 shrink-0 rounded-md bg-background object-cover" />}
+              {x.imageUrl && <img src={x.imageUrl} alt="" width={40} height={40} loading="lazy" decoding="async" className="size-10 shrink-0 rounded-md border border-border bg-muted object-cover" />}
               <span className="min-w-0 flex-1 break-words">
                 {x.name} {x.soldOut && <Badge variant="destructive">売り切れ</Badge>}
               </span>
-              <span className={cn("shrink-0 whitespace-nowrap text-xs font-semibold", x.surcharge < 0 && "text-emerald-700 dark:text-emerald-400")}>{signed(x.surcharge, money)}</span>
+              <PriceDelta amount={x.surcharge} money={money} />
             </li>
           ))}
         </ul>

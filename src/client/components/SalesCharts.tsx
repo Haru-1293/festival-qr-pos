@@ -7,7 +7,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
-const COLORS = ["#06c755", "#0ea5e9", "#f59e0b", "#a855f7", "#ef4444", "#14b8a6", "#64748b", "#ec4899"];
+const COLORS = ["#067f38", "#0ea5e9", "#f59e0b", "#a855f7", "#ef4444", "#14b8a6", "#64748b", "#ec4899"];
 const jst = (t: number, bucket: "hour" | "day") =>
   new Date(t).toLocaleString("ja-JP", bucket === "hour" ? { timeZone: "Asia/Tokyo", month: "numeric", day: "numeric", hour: "numeric" } : { timeZone: "Asia/Tokyo", month: "numeric", day: "numeric" });
 const compact = (n: number) => (Math.abs(n) >= 10000 ? `${Math.round(n / 1000) / 10}万` : String(n));
@@ -49,7 +49,7 @@ export function TimeSeriesChart({ shopId, period }: { shopId?: string; period: P
                 <XAxis dataKey="label" tick={{ fontSize: 11 }} interval="preserveStartEnd" />
                 <YAxis tick={{ fontSize: 11 }} tickFormatter={compact} width={44} />
                 <Tooltip formatter={(v, n) => (n === "売上" ? money(Number(v)) : `${v}件`)} />
-                <Bar dataKey="売上" fill="#06c755" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="売上" fill="#067f38" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>

@@ -103,6 +103,15 @@ export function SetManager({ shopId }: { shopId: string }) {
     });
 
   const patchSeg = (i: number, f: (g: SegDraft) => SegDraft) => setDraft((d) => (d ? { ...d, segments: d.segments.map((g, k) => (k === i ? f(g) : g)) } : d));
+  /** 内訳(項目)の表示順を入れ替える。保存した順がそのまま、レジ・お客様の表示順になる */
+  const moveItem = (gi: number, i: number, by: number) =>
+    patchSeg(gi, (g) => {
+      const j = i + by;
+      if (j < 0 || j >= g.items.length) return g;
+      const items = [...g.items];
+      [items[i], items[j]] = [items[j], items[i]];
+      return { ...g, items };
+    });
   const moveSeg = (i: number, by: number) =>
     setDraft((d) => {
       if (!d) return d;
@@ -292,6 +301,14 @@ export function SetManager({ shopId }: { shopId: string }) {
                               value={it.name}
                               onChange={(e) => patchSeg(gi, (x) => ({ ...x, items: x.items.map((y, k) => (k === ii ? { ...y, name: e.target.value } : y)) as ItemDraft[] }))}
                             />
+                            <span className="flex shrink-0">
+                              <Button type="button" size="icon" variant="ghost" className="size-9" aria-label="上へ" onClick={() => moveItem(gi, ii, -1)} disabled={ii === 0}>
+                                <ChevronUp />
+                              </Button>
+                              <Button type="button" size="icon" variant="ghost" className="size-9" aria-label="下へ" onClick={() => moveItem(gi, ii, 1)} disabled={ii === g.items.length - 1}>
+                                <ChevronDown />
+                              </Button>
+                            </span>
                             <Button type="button" size="icon" variant="ghost" aria-label="外す" onClick={() => patchSeg(gi, (x) => ({ ...x, items: x.items.filter((_, k) => k !== ii) }))}>
                               <Trash2 />
                             </Button>
@@ -325,6 +342,14 @@ export function SetManager({ shopId }: { shopId: string }) {
                             onChange={(e) => patchSeg(gi, (x) => ({ ...x, items: x.items.map((y, k) => (k === ii ? { ...y, surcharge: digits(e.target.value) } : y)) as ItemDraft[] }))}
                           />
                           <span className="text-xs text-muted-foreground">円</span>
+                          <span className="flex shrink-0">
+                            <Button type="button" size="icon" variant="ghost" className="size-9" aria-label="上へ" onClick={() => moveItem(gi, ii, -1)} disabled={ii === 0}>
+                              <ChevronUp />
+                            </Button>
+                            <Button type="button" size="icon" variant="ghost" className="size-9" aria-label="下へ" onClick={() => moveItem(gi, ii, 1)} disabled={ii === g.items.length - 1}>
+                              <ChevronDown />
+                            </Button>
+                          </span>
                           <Button type="button" size="icon" variant="ghost" aria-label="外す" onClick={() => patchSeg(gi, (x) => ({ ...x, items: x.items.filter((_, k) => k !== ii) }))}>
                             <Trash2 />
                           </Button>

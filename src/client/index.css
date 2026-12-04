@@ -2,24 +2,24 @@
 
 /* shadcn/ui 互換のテーマトークン。LINE 風(白基調 + 緑のアクセント + 大きめの角丸) */
 :root {
-  --background: #f3f4f6;
+  --background: #e9edf2;
   --foreground: #111827;
   --card: #ffffff;
   --card-foreground: #111827;
-  --primary: #06c755;
+  --primary: #067f38;
   --primary-foreground: #ffffff;
-  --secondary: #e8f9ef;
-  --secondary-foreground: #067a35;
-  --muted: #f3f4f6;
-  --muted-foreground: #6b7280;
-  --accent: #eef0f3;
+  --secondary: #dcf5e6;
+  --secondary-foreground: #05602a;
+  --muted: #e9edf2;
+  --muted-foreground: #475569;
+  --accent: #dde3ea;
   --accent-foreground: #111827;
-  --destructive: #e5484d;
+  --destructive: #c62828;
   --destructive-foreground: #ffffff;
-  --border: #e5e7eb;
-  --input: #d1d5db;
-  --ring: #06c755;
-  --success: #06c755;
+  --border: #cbd2dc;
+  --input: #7b8794;
+  --ring: #067f38;
+  --success: #067f38;
   --warning: #f59e0b;
   --radius: 0.875rem;
 }
