@@ -6,7 +6,7 @@
   --foreground: #111827;
   --card: #ffffff;
   --card-foreground: #111827;
-  --primary: #067f38;
+  --primary: #06c755;
   --primary-foreground: #ffffff;
   --secondary: #dcf5e6;
   --secondary-foreground: #05602a;
@@ -18,8 +18,8 @@
   --destructive-foreground: #ffffff;
   --border: #cbd2dc;
   --input: #7b8794;
-  --ring: #067f38;
-  --success: #067f38;
+  --ring: #06c755;
+  --success: #06c755;
   --warning: #f59e0b;
   --radius: 0.875rem;
 }

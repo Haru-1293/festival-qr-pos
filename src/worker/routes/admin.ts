@@ -14,7 +14,7 @@ import { getExpiryPolicy, validatePolicy } from "../lib/expiry";
 import { newId } from "../lib/ids";
 import { listPlaces } from "../lib/places";
 import { historyStmt } from "../lib/shopname";
-import { DEFAULT_IMAGE_CACHE_SECONDS, MAX_IMAGE_CACHE_SECONDS, MAX_LOGIN_LIMIT_ATTEMPTS, MAX_LOGIN_LIMIT_WINDOW, MAX_RESET_TTL_MINUTES, SETTING_KEYS, getShopImageSize, getResetTtlMinutes, getLoginLimit, getCurrency, getImageCacheSeconds, getOperations, resetImageCacheMemo, setSettingStmt } from "../lib/settings";
+import { DEFAULT_IMAGE_CACHE_SECONDS, MAX_IMAGE_CACHE_SECONDS, MAX_LOGIN_LIMIT_ATTEMPTS, MAX_LOGIN_LIMIT_WINDOW, MAX_RESET_TTL_MINUTES, SETTING_KEYS, getShopImageSize, getTheme, getResetTtlMinutes, getLoginLimit, getCurrency, getImageCacheSeconds, getOperations, resetImageCacheMemo, setSettingStmt } from "../lib/settings";
 import { readLoginQr, buildReceptionQrIssue, createStaffUser, getUserBasic, isUniqueViolation, listUsers } from "../lib/users";
 import { nicknameSchema, passwordSchema, staffLoginIdSchema } from "../lib/validation";
 import { requireAuth, requireRole } from "../middleware/auth";
@@ -492,6 +492,23 @@ export const adminRoutes = new Hono<AppEnv>()
     ]);
     return c.json({ minutes });
   })
+
+  // 画面の色(主色と、その上の文字色)
+  .get("/settings/theme", async (c) => c.json(await getTheme(c.env.DB)))
+  .put(
+    "/settings/theme",
+    zValidator("json", z.object({ color: z.string().regex(/^#[0-9a-fA-F]{6}$/, "色は #rrggbb の形式で指定してください").transform((v) => v.toLowerCase()), text: z.enum(["WHITE", "BLACK"]) })),
+    async (c) => {
+      const auth = requireAuth(c);
+      const next = c.req.valid("json");
+      const before = await getTheme(c.env.DB);
+      await c.env.DB.batch([
+        setSettingStmt(c.env.DB, SETTING_KEYS.theme, next, auth.userId),
+        auditStmt(c.env.DB, { actor: auth, action: "settings.theme", targetType: "settings", targetId: SETTING_KEYS.theme, before, after: next }),
+      ]);
+      return c.json(next);
+    },
+  )
 
   // 店舗画像の表示サイズ(小・中・大)。全店舗で共通
   .get("/settings/shop-image-size", async (c) => c.json({ size: await getShopImageSize(c.env.DB) }))

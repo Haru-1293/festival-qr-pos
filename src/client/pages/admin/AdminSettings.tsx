@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
+import { ColorPicker, ColorPickerPanel } from "@/components/reui/color-picker";
+import { DEFAULT_THEME, TEXT_COLORS, applyTheme, contrast, type Theme } from "@/lib/theme";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction } from "@/lib/useAction";
@@ -271,6 +273,110 @@ function ShopImageSizeCard() {
   );
 }
 
+const THEME_PRESETS: { color: string; name: string }[] = [
+  { color: "#06c755", name: "ライムグリーン(標準)" },
+  { color: "#067f38", name: "濃い緑" },
+  { color: "#2563eb", name: "青" },
+  { color: "#1e3a8a", name: "紺" },
+  { color: "#0891b2", name: "水色" },
+  { color: "#7c3aed", name: "紫" },
+  { color: "#db2777", name: "ピンク" },
+  { color: "#dc2626", name: "赤" },
+  { color: "#ea580c", name: "オレンジ" },
+  { color: "#ca8a04", name: "黄土色" },
+  { color: "#374151", name: "グレー" },
+];
+
+/** 画面の色(ボタン・ヘッダーなどの主色)。候補から選ぶか、カラーピッカーで自由に決める */
+function ThemeCard() {
+  const { settings, refresh } = useAuth();
+  const [theme, setTheme] = useState<Theme>(settings.theme ?? DEFAULT_THEME);
+  const [saved, setSaved] = useState<Theme>(settings.theme ?? DEFAULT_THEME);
+  const [note, setNote] = useState<string | null>(null);
+  const act = useAction();
+  useEffect(() => {
+    api<Theme>("/admin/settings/theme")
+      .then((t) => {
+        setTheme(t);
+        setSaved(t);
+      })
+      .catch(() => undefined);
+  }, []);
+  // 選んでいる間は、この画面全体にその色を当てて見せる(保存するまで他の人には変わらない)
+  useEffect(() => {
+    applyTheme(theme);
+    return () => applyTheme(saved);
+  }, [theme, saved]);
+  const fg = TEXT_COLORS[theme.text];
+  const onPrimary = contrast(theme.color, fg);
+  const asText = contrast(theme.color, "#ffffff");
+  const changed = theme.color !== saved.color || theme.text !== saved.text;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>画面の色</CardTitle>
+        <CardDescription>ボタン・ヘッダー・選択中の表示などに使う色です。候補から選ぶか、カラーピッカーで自由に決められます。保存すると全員の画面に反映されます。</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <ColorPicker value={theme.color} onValueChange={(v) => v && /^#[0-9a-fA-F]{6}$/.test(v) && (setTheme({ ...theme, color: v.toLowerCase() }), setNote(null))} swatches={THEME_PRESETS.map((p) => p.color)} aria-label="画面の色">
+          <ColorPickerPanel />
+        </ColorPicker>
+
+        <div className="flex flex-col gap-2">
+          <p className="text-sm font-semibold">色の上の文字(ボタンの文字など)</p>
+          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="色の上の文字の色">
+            {(["WHITE", "BLACK"] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                role="radio"
+                aria-checked={theme.text === t}
+                onClick={() => {
+                  setTheme({ ...theme, text: t });
+                  setNote(null);
+                }}
+                className={`flex min-w-32 items-center gap-2 rounded-xl border-2 px-3 py-2 text-sm font-bold ${theme.text === t ? "border-primary bg-secondary" : "border-input bg-card hover:bg-accent"}`}
+              >
+                <span className="rounded-md px-2 py-1" style={{ background: theme.color, color: TEXT_COLORS[t] }}>
+                  文字
+                </span>
+                {t === "WHITE" ? "白" : "黒"}
+              </button>
+            ))}
+          </div>
+          <p className={`text-xs ${onPrimary >= 4.5 ? "text-muted-foreground" : onPrimary >= 3 ? "font-semibold text-amber-900" : "font-semibold text-destructive"}`} role="status">
+            この色と文字の明るさの差は {onPrimary.toFixed(1)}:1 です(読みやすさの目安は 4.5 以上)。
+            {onPrimary < 4.5 && (contrast(theme.color, TEXT_COLORS[theme.text === "WHITE" ? "BLACK" : "WHITE"]) > onPrimary ? `${theme.text === "WHITE" ? "黒" : "白"}い文字のほうが読みやすい色です(${contrast(theme.color, TEXT_COLORS[theme.text === "WHITE" ? "BLACK" : "WHITE"]).toFixed(1)}:1)。` : "")}
+            {asText < 3 && " 白い背景の上で、この色の文字やアイコンは薄く見えます。"}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            disabled={act.pending || !changed}
+            onClick={() =>
+              void act.run(async () => {
+                const t = await api<Theme>("/admin/settings/theme", { method: "PUT", body: theme });
+                setSaved(t);
+                await refresh();
+                setNote("保存しました");
+              })
+            }
+          >
+            保存
+          </Button>
+          <Button variant="ghost" onClick={() => { setTheme(DEFAULT_THEME); setNote(null); }} disabled={theme.color === DEFAULT_THEME.color && theme.text === DEFAULT_THEME.text}>
+            標準の色に戻す
+          </Button>
+          {changed && <span className="text-xs text-muted-foreground">まだ保存していません(この画面だけ試しに表示しています)</span>}
+        </div>
+        <ErrorText message={act.error} />
+        {note && <p className="text-sm font-medium text-secondary-foreground">{note}</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function AdminSettings() {
   const { refresh, settings } = useAuth();
   const [c, setC] = useState<CurrencySettings>(settings.currency);
@@ -348,6 +454,7 @@ export function AdminSettings() {
       <LoginLimitCard />
       <ResetTtlCard />
       <ShopImageSizeCard />
+      <ThemeCard />
       <GlobalExpiryCards />
       <Card>
         <CardHeader>

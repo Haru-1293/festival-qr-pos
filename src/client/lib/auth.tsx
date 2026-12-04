@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import type { EmergencyState, MeResponse } from "@shared/api";
 import { DEFAULT_CURRENCY, formatMoney, type CurrencySettings } from "@shared/currency";
 import { ApiRequestError, api } from "./api";
+import { DEFAULT_THEME, applyTheme, rememberTheme, type Theme } from "./theme";
 
 interface PublicSettings {
   currency: CurrencySettings;
@@ -16,6 +17,8 @@ interface PublicSettings {
   passwordReset: boolean;
   /** 全体管理者のパスワード再設定メールを使えるか(メール送信の設定済み) */
   adminPasswordReset: boolean;
+  /** 画面の色(主色)。全体管理者が設定 */
+  theme: Theme;
 }
 
 interface AuthState {
@@ -30,12 +33,19 @@ interface AuthState {
 
 const AuthContext = createContext<AuthState | null>(null);
 
-const FALLBACK: PublicSettings = { currency: DEFAULT_CURRENCY, festivalName: "学園祭", emergency: { on: false, message: "" }, globalExpiry: null, legal: { TERMS: null, PRIVACY: null }, passwordReset: false, adminPasswordReset: false };
+const FALLBACK: PublicSettings = { currency: DEFAULT_CURRENCY, festivalName: "学園祭", emergency: { on: false, message: "" }, globalExpiry: null, legal: { TERMS: null, PRIVACY: null }, passwordReset: false, adminPasswordReset: false, theme: DEFAULT_THEME };
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<MeResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [settings, setSettings] = useState<PublicSettings>(FALLBACK);
+
+  // 管理者が決めた画面の色を当てる(設定を取れなかったときは、前回の色のまま)
+  useEffect(() => {
+    if (settings === FALLBACK) return;
+    applyTheme(settings.theme ?? DEFAULT_THEME);
+    rememberTheme(settings.theme ?? DEFAULT_THEME);
+  }, [settings]);
 
   const refresh = useCallback(async () => {
     try {

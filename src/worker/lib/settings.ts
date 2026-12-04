@@ -12,6 +12,7 @@ export const SETTING_KEYS = {
   loginLimit: "auth.customer_login_limit",
   resetTtlMinutes: "password_reset.ttl_minutes",
   shopImageSize: "shops.image_size",
+  theme: "ui.theme",
   publicBaseUrl: "mail.public_base_url",
 } as const;
 
@@ -101,4 +102,16 @@ export type ShopImageSize = "SMALL" | "MEDIUM" | "LARGE";
 export async function getShopImageSize(db: D1Database): Promise<ShopImageSize> {
   const v = await getSetting<string>(db, SETTING_KEYS.shopImageSize, "MEDIUM");
   return v === "SMALL" || v === "LARGE" ? v : "MEDIUM";
+}
+
+/** 画面の色(主色)。ボタン・ヘッダーなどの緑の部分。text は主色の上の文字色(白/黒) */
+export interface ThemeSetting {
+  color: string;
+  text: "WHITE" | "BLACK";
+}
+export const DEFAULT_THEME: ThemeSetting = { color: "#06c755", text: "WHITE" };
+export async function getTheme(db: D1Database): Promise<ThemeSetting> {
+  const v = await getSetting<Partial<ThemeSetting>>(db, SETTING_KEYS.theme, DEFAULT_THEME);
+  const color = typeof v?.color === "string" && /^#[0-9a-f]{6}$/.test(v.color) ? v.color : DEFAULT_THEME.color;
+  return { color, text: v?.text === "BLACK" ? "BLACK" : "WHITE" };
 }

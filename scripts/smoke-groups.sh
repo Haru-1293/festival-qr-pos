@@ -88,4 +88,12 @@ req $ADMIN PUT /api/admin/settings/shop-image-size '{"size":"LARGE"}'; check "�
 req $ANON GET /api/public/shops; expect "公開に大が反映" LARGE "$(jget "['shops'][0]['imageSize']")"
 req $ADMIN PUT /api/admin/settings/shop-image-size '{"size":"SMALL"}'; check "小に設定" 200
 req $ANON GET /api/public/shops; expect "公開に小が反映" SMALL "$(jget "['shops'][0]['imageSize']")"
+echo "== 画面の色 =="
+req $ANON GET /api/settings/public; expect "公開設定に既定の色" "#06c755" "$(jget "['theme']['color']")"; expect "既定の文字は白" WHITE "$(jget "['theme']['text']")"
+req $MGR PUT /api/admin/settings/theme '{"color":"#2563eb","text":"WHITE"}'; check "責任者は変更不可" 403
+req $ADMIN PUT /api/admin/settings/theme '{"color":"blue","text":"WHITE"}'; check "不正な色は400" 400
+req $ADMIN PUT /api/admin/settings/theme '{"color":"#2563eb","text":"RED"}'; check "不正な文字色は400" 400
+req $ADMIN PUT /api/admin/settings/theme '{"color":"#2563EB","text":"BLACK"}'; check "色を変更" 200
+req $ANON GET /api/settings/public; expect "公開に反映(小文字化)" "#2563eb" "$(jget "['theme']['color']")"; expect "文字は黒" BLACK "$(jget "['theme']['text']")"
+req $ADMIN PUT /api/admin/settings/theme '{"color":"#06c755","text":"WHITE"}'; check "標準に戻す" 200
 echo "pass=$pass fail=$fail"; [ $fail = 0 ]
