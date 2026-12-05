@@ -1,3 +1,4 @@
+import { PageSkeleton } from "@/components/ui/skeleton";
 import { CALL_TAG_MAX } from "@shared/callTag";
 import { ChefHat, Check, HandPlatter, Pencil, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
@@ -156,7 +157,7 @@ export function OrdersBoard({ shopId }: { shopId: string }) {
     <div className="flex flex-col gap-3">
       {offline && <p role="status" className="rounded-xl bg-amber-100 px-3 py-2 text-sm font-medium text-amber-900">通信できません。表示は最新でない可能性があります</p>}
       <ErrorText message={move.error} />
-      {orders === null && <p className="p-6 text-center text-sm text-muted-foreground">読み込み中…</p>}
+      {orders === null && <PageSkeleton />}
       <div className="grid gap-4 lg:grid-cols-2">
         <section aria-label="調理中" className="flex flex-col gap-2">
           <h2 className="flex items-center gap-2 text-base font-bold">

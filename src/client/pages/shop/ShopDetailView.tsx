@@ -1,7 +1,8 @@
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Search } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import type { ShopOrderRow, ShopSalesSummary } from "@shared/api";
+import { OrderRow } from "@/components/OrderRow";
 import { PeriodPicker, periodQuery, type Period } from "@/components/PeriodPicker";
 import { ErrorText } from "@/components/Shell";
 import { Badge } from "@/components/ui/badge";
@@ -9,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { api, errorMessage } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { formatDateTime, yenText } from "@/lib/utils";
+import { yenText } from "@/lib/utils";
 import { ShopSales } from "./ShopSales";
 
 const STATUS_LABEL = { ACTIVE: "営業中", SUSPENDED: "停止中", CLOSED: "終了" } as const;
@@ -27,13 +28,12 @@ function Stat({ label, value, sub }: { label: string; value: string; sub?: strin
 }
 
 /** 店舗別の売上・取引履歴。全体管理者は店舗を選んで(backTo=店舗一覧)、店舗責任者は自店舗を見る */
-export function ShopDetailView({ shopId, backTo }: { shopId: string; backTo?: string }) {
+export function ShopDetailView({ shopId, backTo, historyTo }: { shopId: string; backTo?: string; historyTo: string }) {
   const { money } = useAuth();
   const [period, setPeriod] = useState<Period>({});
   const [sum, setSum] = useState<ShopSalesSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [orders, setOrders] = useState<ShopOrderRow[]>([]);
-  const [next, setNext] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [ordersError, setOrdersError] = useState<string | null>(null);
 
@@ -45,24 +45,20 @@ export function ShopDetailView({ shopId, backTo }: { shopId: string; backTo?: st
       .catch((e) => setError(errorMessage(e)));
   }, [shopId, period]);
 
-  const loadOrders = useCallback(
-    async (before?: number) => {
-      setLoading(true);
-      setOrdersError(null);
-      try {
-        const base = periodQuery(period);
-        const qs = before ? `${base}${base ? "&" : "?"}before=${before}` : base;
-        const r = await api<{ orders: ShopOrderRow[]; next: number | null }>(`/reports/shops/${shopId}/orders${qs}`);
-        setOrders((cur) => (before ? [...cur, ...r.orders] : r.orders));
-        setNext(r.next);
-      } catch (e) {
-        setOrdersError(errorMessage(e));
-      } finally {
-        setLoading(false);
-      }
-    },
-    [shopId, period],
-  );
+  // 店舗ページには新しい順に20件だけ。それ以上は取引履歴のページで探す
+  const loadOrders = useCallback(async () => {
+    setLoading(true);
+    setOrdersError(null);
+    try {
+      const base = periodQuery(period);
+      const r = await api<{ orders: ShopOrderRow[] }>(`/reports/shops/${shopId}/orders${base}${base ? "&" : "?"}limit=20`);
+      setOrders(r.orders);
+    } catch (e) {
+      setOrdersError(errorMessage(e));
+    } finally {
+      setLoading(false);
+    }
+  }, [shopId, period]);
   useEffect(() => {
     void loadOrders();
   }, [loadOrders]);
@@ -128,35 +124,19 @@ export function ShopDetailView({ shopId, backTo }: { shopId: string; backTo?: st
 
       <Card>
         <CardHeader>
-          <CardTitle>取引履歴</CardTitle>
+          <CardTitle>取引履歴(新しい順に20件)</CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col divide-y divide-border">
           <ErrorText message={ordersError} />
           {!loading && orders.length === 0 && !ordersError && <p className="py-2 text-sm text-muted-foreground">この期間の取引はありません</p>}
           {orders.map((o) => (
-            <div key={o.id} className="flex items-start justify-between gap-3 py-2.5 text-sm">
-              <div className="min-w-0">
-                <p className="font-semibold">
-                  #{o.orderNo} <span className="text-xs font-normal text-muted-foreground">{formatDateTime(o.paidAt)}</span>
-                </p>
-                <p className="truncate text-xs text-muted-foreground">{o.items ?? ""}</p>
-                <p className="text-xs text-muted-foreground">
-                  {SOURCE[o.source]}
-                  {o.clerkNickname ? ` ・ ${o.clerkNickname}` : ""}
-                  {o.discountTotal > 0 ? ` ・ 割引 ${money(o.discountTotal)}` : ""}
-                </p>
-              </div>
-              <div className="shrink-0 text-right">
-                <p className="font-bold">{money(o.totalPaid)}</p>
-                {o.refundedTotal > 0 && <p className="text-xs text-destructive">返金 {money(o.refundedTotal)}</p>}
-              </div>
-            </div>
+            <OrderRow key={o.id} o={o} />
           ))}
-          {next !== null && (
-            <Button variant="outline" className="mt-3" disabled={loading} onClick={() => void loadOrders(next)}>
-              {loading ? "読み込み中…" : "さらに表示"}
-            </Button>
-          )}
+          <Button asChild variant="outline" className="mt-3">
+            <Link to={historyTo}>
+              <Search className="size-4" /> 取引履歴をすべて見る・検索する
+            </Link>
+          </Button>
         </CardContent>
       </Card>
     </div>

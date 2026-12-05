@@ -17,6 +17,8 @@ interface PublicSettings {
   passwordReset: boolean;
   /** 全体管理者のパスワード再設定メールを使えるか(メール送信の設定済み) */
   adminPasswordReset: boolean;
+  /** お客様のカート入りQR(店員がレジに読み込む)を使えるか */
+  cartOrder: boolean;
   /** 画面の色(主色)。全体管理者が設定 */
   theme: Theme;
 }
@@ -33,7 +35,7 @@ interface AuthState {
 
 const AuthContext = createContext<AuthState | null>(null);
 
-const FALLBACK: PublicSettings = { currency: DEFAULT_CURRENCY, festivalName: "学園祭", emergency: { on: false, message: "" }, globalExpiry: null, legal: { TERMS: null, PRIVACY: null }, passwordReset: false, adminPasswordReset: false, theme: DEFAULT_THEME };
+const FALLBACK: PublicSettings = { currency: DEFAULT_CURRENCY, festivalName: "学園祭", emergency: { on: false, message: "" }, globalExpiry: null, legal: { TERMS: null, PRIVACY: null }, passwordReset: false, adminPasswordReset: false, theme: DEFAULT_THEME, cartOrder: false };
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<MeResponse | null>(null);

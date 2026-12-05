@@ -1,3 +1,4 @@
+import { bitsToAllergens } from "@shared/allergens";
 import { Hono } from "hono";
 import { z } from "zod";
 import { menuImageCacheKey } from "../lib/menuImages";
@@ -32,39 +33,64 @@ export const publicRoutes = new Hono<AppEnv>()
     const [products, sets] = await Promise.all([
       db
         .prepare(
-          `SELECT name, price, description, image_key, manual_sold_out, track_stock, stock_qty FROM products
-            WHERE shop_id = ? AND status = 'ACTIVE' AND sale_mode <> 'SET_ONLY' AND price IS NOT NULL ORDER BY sort_order, created_at`,
+          `SELECT id, name, price, description, image_key, manual_sold_out, track_stock, stock_qty, allergens, sale_mode, tab_id FROM products
+            WHERE shop_id = ? AND status = 'ACTIVE' ORDER BY sort_order, created_at`,
         )
         .bind(shopId)
-        .all<{ name: string; price: number; description: string | null; image_key: string | null; manual_sold_out: number; track_stock: number; stock_qty: number | null }>(),
+        .all<{ id: string; name: string; price: number | null; description: string | null; image_key: string | null; manual_sold_out: number; track_stock: number; stock_qty: number | null; allergens: number; sale_mode: string; tab_id: string | null }>(),
       loadSets(db, shopId, { cut: null, posOnly: true }),
     ]);
+    // セットの選択肢の説明・画像・アレルゲンは、元の商品から引く(セット限定の商品も含む)
+    const byId = new Map(products.results.map((p) => [p.id, p]));
     const items: PublicMenuItem[] = [
-      ...products.results.map((p) => ({
-        kind: "PRODUCT" as const,
-        name: p.name,
-        price: p.price,
-        description: p.description,
-        imageUrl: menuImageUrl(p.image_key),
-        soldOut: p.manual_sold_out === 1 || (p.track_stock === 1 && (p.stock_qty ?? 0) <= 0),
-      })),
+      ...products.results
+        .filter((p) => p.sale_mode !== "SET_ONLY" && p.price !== null)
+        .map((p) => ({
+          kind: "PRODUCT" as const,
+          tabId: p.tab_id,
+          id: p.id,
+          name: p.name,
+          price: p.price,
+          description: p.description,
+          imageUrl: menuImageUrl(p.image_key),
+          soldOut: p.manual_sold_out === 1 || (p.track_stock === 1 && (p.stock_qty ?? 0) <= 0),
+          allergens: bitsToAllergens(p.allergens),
+        })),
       ...sets.map((s) => ({
         kind: "SET" as const,
+        tabId: null,
+        id: s.id,
         name: s.name,
         price: s.price,
         description: s.description,
         imageUrl: s.imageUrl,
         soldOut: s.manualSoldOut,
+        allergens: [],
         segments: s.segments.map((g) => ({
+          id: g.id,
           name: g.name,
           required: g.required,
           pickCount: g.pickCount,
-          items: g.items.map((i) => ({ name: i.name, imageUrl: i.imageUrl, surcharge: i.surcharge, blank: i.blank, soldOut: i.disabled })),
+          allowDuplicate: g.allowDuplicate,
+          items: g.items.map((i) => {
+            const p = i.blank ? undefined : byId.get(i.productId);
+            return {
+              productId: i.productId,
+              name: i.name,
+              description: p?.description ?? null,
+              imageUrl: i.blank ? i.imageUrl : menuImageUrl(p?.image_key ?? null),
+              allergens: p ? bitsToAllergens(p.allergens) : [],
+              surcharge: i.surcharge,
+              blank: i.blank,
+              soldOut: i.disabled,
+            };
+          }),
         })),
       })),
     ];
     c.header("Cache-Control", "public, max-age=15");
-    return c.json({ shopName: shop.display_name, items });
+    const { results: tabs } = await db.prepare("SELECT id, name FROM product_tabs WHERE shop_id = ? ORDER BY sort_order, created_at").bind(shopId).all<{ id: string; name: string }>();
+    return c.json({ shopName: shop.display_name, items, tabs });
   })
   // メニュー画像(公開。キーは画像ごとに別で変わらないので、長くキャッシュする)
   .get("/menu-images/:key", zValidator("param", z.object({ key: z.string().regex(MENU_IMAGE_KEY) })), async (c) => {

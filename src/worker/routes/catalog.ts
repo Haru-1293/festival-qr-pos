@@ -1,3 +1,4 @@
+import { ALLERGEN_KEYS, allergensToBits } from "@shared/allergens";
 import { MENU_IMAGE_MAX_BYTES, assertMenuImage, dropMenuImageIfUnused, menuImageKeySchema, menuImageUrl, saveMenuImage } from "../lib/menuImages";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -13,6 +14,7 @@ import { assertShopAccess, requireAuth, requireRole } from "../middleware/auth";
 const id26 = z.string().length(26);
 const shopParam = zValidator("param", z.object({ shopId: id26 }));
 const productParam = zValidator("param", z.object({ shopId: id26, productId: id26 }));
+const tabParam = zValidator("param", z.object({ shopId: id26, tabId: id26 }));
 const tagParam = zValidator("param", z.object({ shopId: id26, tagId: id26 }));
 const cutParam = zValidator("param", z.object({ shopId: id26, cutId: id26 }));
 
@@ -20,6 +22,8 @@ const priceSchema = z.number().int("価格は整数で入力してください")
 const saleModeSchema = z.enum(["BOTH", "SINGLE_ONLY", "SET_ONLY"]);
 
 const costSchema = z.number().int("原価は整数で入力してください").min(0, "原価は0以上にしてください").max(10_000_000);
+
+const allergenSchema = z.array(z.enum(ALLERGEN_KEYS)).max(7);
 
 const productBase = {
   name: z.string().trim().min(1, "商品名を入力してください").max(60, "商品名は60文字以内にしてください"),
@@ -29,6 +33,10 @@ const productBase = {
   discountable: z.boolean(),
   sortOrder: z.number().int().min(0).max(100000),
   tagIds: z.array(id26).max(20),
+  /** アレルゲン(特定原材料7品目)。省略は「なし」 */
+  allergens: allergenSchema.optional(),
+  /** 商品一覧のタブ(省略・null は標準の「商品一覧」) */
+  tabId: id26.nullable().optional(),
   /** 原価(任意)。未入力(null)の商品は粗利に含めない */
   cost: costSchema.nullable().optional(),
   /** メニュー画像(アップロード済みのキー)。なし・外すは null */
@@ -78,6 +86,67 @@ export const catalogRoutes = new Hono<AppEnv>()
       .all<{ id: string; name: string; color: string | null; active: number }>();
     const tags: TagDto[] = results.map((t) => ({ id: t.id, name: t.name, color: t.color, active: t.active === 1 }));
     return c.json({ tags });
+  })
+
+  // ---------- 商品一覧のタブ(標準の「商品一覧」は削除できない) ----------
+  .get("/:shopId/tabs", shopParam, async (c) => {
+    const auth = requireAuth(c);
+    const { shopId } = c.req.valid("param");
+    assertShopAccess(auth, shopId);
+    const { results } = await c.env.DB.prepare("SELECT id, name FROM product_tabs WHERE shop_id = ? ORDER BY sort_order, created_at").bind(shopId).all<{ id: string; name: string }>();
+    return c.json({ tabs: results });
+  })
+  .post("/:shopId/tabs", shopParam, zValidator("json", z.object({ name: z.string().trim().min(1, "タブの名前を入力してください").max(20, "タブの名前は20文字までです") })), async (c) => {
+    const auth = requireAuth(c);
+    const { shopId } = c.req.valid("param");
+    assertShopAccess(auth, shopId);
+    const { name } = c.req.valid("json");
+    if (name === "商品一覧") throw conflict("「商品一覧」は標準のタブです", "TAB_EXISTS");
+    const n = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM product_tabs WHERE shop_id = ?").bind(shopId).first<{ n: number }>();
+    if ((n?.n ?? 0) >= 12) throw conflict("タブは12個までです", "TAB_LIMIT");
+    const tabId = newId();
+    try {
+      await c.env.DB.batch([
+        c.env.DB.prepare("INSERT INTO product_tabs (id, shop_id, name, sort_order, created_at) VALUES (?, ?, ?, ?, ?)").bind(tabId, shopId, name, n?.n ?? 0, Date.now()),
+        bumpCatalogStmt(c.env.DB, shopId),
+        auditStmt(c.env.DB, { actor: auth, action: "tab.create", targetType: "product_tab", targetId: tabId, after: { name } }),
+      ]);
+    } catch (e) {
+      if (String(e).includes("UNIQUE")) throw conflict("同じ名前のタブがすでにあります", "TAB_EXISTS");
+      throw e;
+    }
+    return c.json({ id: tabId }, 201);
+  })
+  .patch("/:shopId/tabs/:tabId", tabParam, zValidator("json", z.object({ name: z.string().trim().min(1).max(20) })), async (c) => {
+    const auth = requireAuth(c);
+    const { shopId, tabId } = c.req.valid("param");
+    assertShopAccess(auth, shopId);
+    const { name } = c.req.valid("json");
+    if (name === "商品一覧") throw conflict("「商品一覧」は標準のタブです", "TAB_EXISTS");
+    try {
+      const r = await c.env.DB.prepare("UPDATE product_tabs SET name = ? WHERE id = ? AND shop_id = ?").bind(name, tabId, shopId).run();
+      if ((r.meta.changes ?? 0) === 0) throw notFound("タブが見つかりません");
+    } catch (e) {
+      if (String(e).includes("UNIQUE")) throw conflict("同じ名前のタブがすでにあります", "TAB_EXISTS");
+      throw e;
+    }
+    await c.env.DB.batch([bumpCatalogStmt(c.env.DB, shopId), auditStmt(c.env.DB, { actor: auth, action: "tab.update", targetType: "product_tab", targetId: tabId, after: { name } })]);
+    return c.json({ ok: true });
+  })
+  // 消すと、そのタブの商品は標準の「商品一覧」に戻る
+  .delete("/:shopId/tabs/:tabId", tabParam, async (c) => {
+    const auth = requireAuth(c);
+    const { shopId, tabId } = c.req.valid("param");
+    assertShopAccess(auth, shopId);
+    const t = await c.env.DB.prepare("SELECT id FROM product_tabs WHERE id = ? AND shop_id = ?").bind(tabId, shopId).first();
+    if (!t) throw notFound("タブが見つかりません");
+    await c.env.DB.batch([
+      c.env.DB.prepare("UPDATE products SET tab_id = NULL WHERE tab_id = ? AND shop_id = ?").bind(tabId, shopId),
+      c.env.DB.prepare("DELETE FROM product_tabs WHERE id = ? AND shop_id = ?").bind(tabId, shopId),
+      bumpCatalogStmt(c.env.DB, shopId),
+      auditStmt(c.env.DB, { actor: auth, action: "tab.delete", targetType: "product_tab", targetId: tabId }),
+    ]);
+    return c.json({ ok: true });
   })
 
   // ---------- タグ ----------
@@ -168,10 +237,10 @@ export const catalogRoutes = new Hono<AppEnv>()
       await db.batch([
         db
           .prepare(
-            `INSERT INTO products (id, shop_id, name, price, description, sale_mode, status, manual_sold_out, track_stock, stock_qty, discountable, sort_order, created_at, updated_at, cost, image_key)
-             VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', 0, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO products (id, shop_id, name, price, description, sale_mode, status, manual_sold_out, track_stock, stock_qty, discountable, sort_order, created_at, updated_at, cost, image_key, allergens, tab_id)
+             VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
-          .bind(id, shopId, b.name, b.price, b.description ?? null, b.saleMode, b.trackStock ? 1 : 0, qty, b.discountable ? 1 : 0, b.sortOrder, now, now, b.cost ?? null, b.imageKey ?? null),
+          .bind(id, shopId, b.name, b.price, b.description ?? null, b.saleMode, b.trackStock ? 1 : 0, qty, b.discountable ? 1 : 0, b.sortOrder, now, now, b.cost ?? null, b.imageKey ?? null, allergensToBits(b.allergens ?? []), b.tabId ?? null),
         ...[...new Set(b.tagIds)].map((t) => db.prepare("INSERT INTO product_tags (product_id, tag_id) VALUES (?, ?)").bind(id, t)),
         ...(qty && qty > 0
           ? [
@@ -202,6 +271,8 @@ export const catalogRoutes = new Hono<AppEnv>()
         discountable: z.boolean().optional(),
         sortOrder: productBase.sortOrder.optional(),
         tagIds: productBase.tagIds.optional(),
+        allergens: allergenSchema.optional(),
+        tabId: id26.nullable().optional(),
         cost: costSchema.nullable().optional(),
         imageKey: menuImageKeySchema.nullable().optional(),
       }),
@@ -213,9 +284,9 @@ export const catalogRoutes = new Hono<AppEnv>()
       const b = c.req.valid("json");
       const db = c.env.DB;
       const cur = await db
-        .prepare("SELECT name, price, description, sale_mode, status, discountable, sort_order, cost, image_key FROM products WHERE id = ? AND shop_id = ?")
+        .prepare("SELECT name, price, description, sale_mode, status, discountable, sort_order, cost, image_key, allergens, tab_id FROM products WHERE id = ? AND shop_id = ?")
         .bind(productId, shopId)
-        .first<{ name: string; price: number | null; description: string | null; sale_mode: string; status: string; discountable: number; sort_order: number; cost: number | null; image_key: string | null }>();
+        .first<{ name: string; price: number | null; description: string | null; sale_mode: string; status: string; discountable: number; sort_order: number; cost: number | null; image_key: string | null; allergens: number; tab_id: string | null }>();
       if (!cur) throw notFound("商品が見つかりません");
       if (cur.status === "ARCHIVED" && b.status === undefined) throw badRequest("アーカイブ済みの商品は変更できません");
       const next = {
@@ -228,6 +299,8 @@ export const catalogRoutes = new Hono<AppEnv>()
         sortOrder: b.sortOrder ?? cur.sort_order,
         cost: b.cost === undefined ? cur.cost : b.cost,
         imageKey: b.imageKey === undefined ? cur.image_key : b.imageKey,
+        allergens: b.allergens === undefined ? cur.allergens : allergensToBits(b.allergens),
+        tabId: b.tabId === undefined ? cur.tab_id : b.tabId,
       };
       await assertMenuImage(c.env, b.imageKey);
       assertPriceForMode(next.saleMode, next.price);
@@ -235,9 +308,9 @@ export const catalogRoutes = new Hono<AppEnv>()
       await db.batch([
         db
           .prepare(
-            `UPDATE products SET name = ?, price = ?, description = ?, sale_mode = ?, status = ?, discountable = ?, sort_order = ?, cost = ?, image_key = ?, updated_at = ? WHERE id = ? AND shop_id = ?`,
+            `UPDATE products SET name = ?, price = ?, description = ?, sale_mode = ?, status = ?, discountable = ?, sort_order = ?, cost = ?, image_key = ?, allergens = ?, tab_id = ?, updated_at = ? WHERE id = ? AND shop_id = ?`,
           )
-          .bind(next.name, next.price, next.description, next.saleMode, next.status, next.discountable ? 1 : 0, next.sortOrder, next.cost, next.imageKey, Date.now(), productId, shopId),
+          .bind(next.name, next.price, next.description, next.saleMode, next.status, next.discountable ? 1 : 0, next.sortOrder, next.cost, next.imageKey, next.allergens, next.tabId, Date.now(), productId, shopId),
         ...(b.tagIds
           ? [
               db.prepare("DELETE FROM product_tags WHERE product_id = ?").bind(productId),
@@ -250,8 +323,8 @@ export const catalogRoutes = new Hono<AppEnv>()
           action: b.status && b.status !== cur.status ? `product.${b.status.toLowerCase()}` : "product.update",
           targetType: "product",
           targetId: productId,
-          before: { name: cur.name, price: cur.price, cost: cur.cost, saleMode: cur.sale_mode, status: cur.status },
-          after: { name: next.name, price: next.price, cost: next.cost, saleMode: next.saleMode, status: next.status },
+          before: { name: cur.name, price: cur.price, cost: cur.cost, saleMode: cur.sale_mode, status: cur.status, allergens: cur.allergens },
+          after: { name: next.name, price: next.price, cost: next.cost, saleMode: next.saleMode, status: next.status, allergens: next.allergens },
         }),
       ]);
       if (cur.image_key && cur.image_key !== next.imageKey) c.executionCtx.waitUntil(dropMenuImageIfUnused(c.env, cur.image_key));

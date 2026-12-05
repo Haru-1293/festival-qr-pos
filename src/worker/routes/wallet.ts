@@ -4,9 +4,11 @@ import { zv as zValidator } from "../lib/validate";
 import type { ActiveOrderDto, HistoryItem, WalletQrResponse } from "@shared/api";
 import type { AppEnv } from "../env";
 import { randomToken, sha256Hex } from "../lib/crypto";
-import { forbidden, notFound } from "../lib/errors";
-import { WALLET_QR_PREFIX } from "../lib/qr";
-import { getOperations } from "../lib/settings";
+import { conflict, forbidden, notFound } from "../lib/errors";
+import { CART_QR_PREFIX, CART_QR_TTL_MINUTES, WALLET_QR_PREFIX } from "../lib/qr";
+import { getCartOrderEnabled, getOperations } from "../lib/settings";
+import { quoteCart } from "../lib/order";
+import { cartSchema } from "./pos";
 import { orderNo } from "../lib/order";
 import { requireAuth, requireRole } from "../middleware/auth";
 import { shopNameAtSql } from "../lib/shopname";
@@ -78,6 +80,29 @@ export const walletRoutes = new Hono<AppEnv>()
         .bind(hash, wallet.id, now, expiresAt),
     ]);
     return c.json({ token, expiresAt, ttlSeconds: qrTtlSeconds } satisfies WalletQrResponse);
+  })
+  // カート入りQR。お客様がマイページで作ったカートを、店員がレジに読み込むためのQR(注文の確定でも決済でもない)。
+  // 店舗ごとに、新しく作ると前の(未使用の)QRは使えなくなる。有効時間は30分
+  .post("/cart-qr", zValidator("json", z.object({ shopId: z.string().length(26), items: cartSchema })), async (c) => {
+    const auth = requireAuth(c);
+    const db = c.env.DB;
+    const { shopId, items } = c.req.valid("json");
+    if (!(await getCartOrderEnabled(db))) throw forbidden("カート入りQRは現在ご利用いただけません", "CART_DISABLED");
+    const shop = await db.prepare("SELECT status FROM shops WHERE id = ?").bind(shopId).first<{ status: string }>();
+    if (!shop || shop.status !== "ACTIVE") throw notFound("店舗が見つかりません");
+    // いま買えないもの(売り切れなど)が入っていないか確かめる(確定ではなく、目安として)
+    const quote = await quoteCart(db, shopId, items, Date.now());
+    if (quote.problems.length > 0) throw conflict(quote.problems[0].message, "CART_UNAVAILABLE", { problems: quote.problems.map((p) => p.message) });
+    const token = `${CART_QR_PREFIX}${randomToken(24)}`;
+    const hash = await sha256Hex(token);
+    const now = Date.now();
+    const expiresAt = now + CART_QR_TTL_MINUTES * 60_000;
+    await db.batch([
+      db.prepare("UPDATE cart_slips SET invalidated_at = ? WHERE user_id = ? AND shop_id = ? AND consumed_at IS NULL AND invalidated_at IS NULL").bind(now, auth.userId, shopId),
+      db.prepare("INSERT INTO cart_slips (token_hash, shop_id, user_id, items_json, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)").bind(hash, shopId, auth.userId, JSON.stringify(items), now, expiresAt),
+    ]);
+    c.header("Cache-Control", "no-store");
+    return c.json({ token, expiresAt, ttlSeconds: CART_QR_TTL_MINUTES * 60, total: quote.total });
   })
   // 自分の利用履歴(チャージ・支払い・返金・払戻し)。新しい順。種類・期間で絞り込み、1回に最大50件(続きは cursor)
   .get("/history", zValidator("query", historyQuery), async (c) => {

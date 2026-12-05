@@ -18,7 +18,7 @@ export function AdminShopDetail() {
     <div className="flex flex-col gap-4">
       <ShopIdentityCard shopId={shopId} />
       <ShopDescriptionCard shopId={shopId} />
-      <ShopDetailView shopId={shopId} backTo="/admin/shops" />
+      <ShopDetailView shopId={shopId} backTo="/admin/shops" historyTo={`/admin/shops/${shopId}/history`} />
     </div>
   );
 }

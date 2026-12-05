@@ -1,5 +1,5 @@
 /** QRの種類(文字列の頭で見分ける)。スタッフのログインQR(店員)とカードのQRは同じ `FES1:C:` で始まる */
-export type QrKind = "WALLET" | "CARD_OR_CLERK" | "RECEPTION" | "COUPON" | "UNKNOWN";
+export type QrKind = "WALLET" | "CARD_OR_CLERK" | "RECEPTION" | "COUPON" | "CART" | "UNKNOWN";
 
 export function qrKind(value: string): QrKind {
   const v = value.trim();
@@ -7,6 +7,7 @@ export function qrKind(value: string): QrKind {
   if (v.startsWith("FES1:C:")) return "CARD_OR_CLERK";
   if (v.startsWith("FES1:R:")) return "RECEPTION";
   if (v.startsWith("FES1:K:")) return "COUPON";
+  if (v.startsWith("FES1:B:")) return "CART";
   return "UNKNOWN";
 }
 
@@ -15,6 +16,7 @@ const KIND_NAME: Record<QrKind, string> = {
   CARD_OR_CLERK: "カード(またはスタッフ)のQR",
   RECEPTION: "受付のログインQR",
   COUPON: "クーポンのQR",
+  CART: "お客様のカートのQR(先にレジのカートへ読み込んでください)",
   UNKNOWN: "このシステムのものではないQR",
 };
 

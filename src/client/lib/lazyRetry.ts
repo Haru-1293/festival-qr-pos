@@ -2,6 +2,27 @@ import { lazy, type ComponentType } from "react";
 
 const RELOAD_KEY = "chunk.reloadedAt";
 
+// 画面を切り替える前に、ほかの画面のファイルを先に読んでおく(切り替えが速くなる)ための一覧
+const loaders: (() => Promise<unknown>)[] = [];
+let prefetched = false;
+
+/** 画面のファイルを、通信と描画の邪魔にならないよう、ひまな時間に少しずつ先読みする(失敗しても何もしない) */
+export function prefetchScreens() {
+  if (prefetched) return;
+  prefetched = true;
+  const idle = (fn: () => void) => {
+    if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(fn, { timeout: 3000 });
+    else setTimeout(fn, 1500);
+  };
+  let i = 0;
+  const next = () => {
+    const l = loaders[i++];
+    if (!l) return;
+    void l().catch(() => undefined).finally(() => idle(next));
+  };
+  idle(next);
+}
+
 /**
  * lazy() の読み込み失敗(電波の切れ目、デプロイ直後で古い画面のファイルが消えている、など)に強いもの。
  * ブラウザは一度失敗した読み込みを覚えていて、同じページのまま読み直しても成功しないので、
@@ -10,6 +31,7 @@ const RELOAD_KEY = "chunk.reloadedAt";
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function lazyRetry<T extends ComponentType<any>>(load: () => Promise<{ default: T }>) {
+  loaders.push(load);
   return lazy(async () => {
     try {
       return await load();

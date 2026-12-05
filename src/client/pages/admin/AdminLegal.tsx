@@ -1,3 +1,4 @@
+import { PageSkeleton } from "@/components/ui/skeleton";
 import { FileText, Upload } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { LEGAL_LABEL, type LegalDocumentDto, type LegalKind, type LegalNoticeDto, type LegalVersionItem } from "@shared/api";
@@ -124,7 +125,7 @@ function LegalEditor({ kind }: { kind: LegalKind }) {
         </span>
       </div>
       {!loaded ? (
-        <p className="text-sm text-muted-foreground">読み込み中…</p>
+        <PageSkeleton rows={2} />
       ) : preview ? (
         <div className="rounded-xl border border-border bg-card p-4">{text.trim() ? <MarkdownView source={text} /> : <p className="text-sm text-muted-foreground">本文が空です</p>}</div>
       ) : (

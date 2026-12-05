@@ -1,3 +1,4 @@
+import { PageSkeleton } from "@/components/ui/skeleton";
 import { Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -17,7 +18,7 @@ export function StockView({ shopId }: { shopId: string }) {
         <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="商品名で探す" className="pl-9" aria-label="商品名で探す" />
       </div>
-      {!catalog && <p className="p-6 text-center text-sm text-muted-foreground">読み込み中…</p>}
+      {!catalog && <PageSkeleton />}
       <Card className="divide-y divide-border">
         {rows.map((p) => (
           <div key={p.id} className="flex items-center justify-between gap-3 px-4 py-3">

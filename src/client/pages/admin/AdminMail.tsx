@@ -1,3 +1,4 @@
+import { PageSkeleton } from "@/components/ui/skeleton";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ErrorText, Field } from "@/components/Shell";
 import { Badge } from "@/components/ui/badge";
@@ -492,7 +493,7 @@ export function AdminMail() {
   const oauthMsg: Record<string, string> = { ok: "OAuth2の認可が完了しました。テスト送信で確認してください", denied: "認可がキャンセルされました", expired: "認可の有効時間が切れました。もう一度やり直してください", error: "認可に失敗しました。設定(クライアントID・シークレット・リダイレクトURI)を確認してください" };
 
   if (loadError) return <ErrorText message={loadError} />;
-  if (!state) return <p className="text-sm text-muted-foreground">読み込み中…</p>;
+  if (!state) return <PageSkeleton rows={2} />;
   const by = (s: Slot) => state.accounts.find((a) => a.slot === s);
   return (
     <div className="grid gap-4 lg:grid-cols-2">

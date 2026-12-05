@@ -1,9 +1,9 @@
 import { ChevronDown, MapPin, Monitor, Store } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import type { PublicMenuItem, PublicMenuSegment, PublicShopDto } from "@shared/api";
-import { PriceDelta } from "@/components/PriceDelta";
-import { Badge } from "@/components/ui/badge";
+import type { ProductTabDto, PublicMenuItem, PublicShopDto } from "@shared/api";
+import { CartLauncher, useMenuCart } from "@/components/CustomerCart";
+import { MenuList } from "@/components/MenuList";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { api } from "@/lib/api";
@@ -18,14 +18,21 @@ export const SHOP_IMAGE_CLASS: Record<"list" | "head", Record<PublicShopDto["ima
 
 /** 店舗名をタップするとメニュー(画像つき)が開く。トップページとマイページで共用 */
 export function ShopMenu({ shop, defaultOpen = false }: { shop: PublicShopDto; defaultOpen?: boolean }) {
-  const { money } = useAuth();
+  const { money, me, settings } = useAuth();
   const [open, setOpen] = useState(defaultOpen);
   const [items, setItems] = useState<PublicMenuItem[] | null>(null);
+  const [tabs, setTabs] = useState<ProductTabDto[]>([]);
   const [error, setError] = useState(false);
+  const mc = useMenuCart(shop.id, items);
+  // お客様がログインしていて、全体管理者がカート入りQRをオンにしているときだけ、カートを使える
+  const cartOn = settings.cartOrder && me?.user.role === "CUSTOMER";
   useEffect(() => {
     if (!open || items) return;
-    api<{ items: PublicMenuItem[] }>(`/public/shops/${shop.id}/menu`)
-      .then((r) => setItems(r.items))
+    api<{ items: PublicMenuItem[]; tabs: ProductTabDto[] }>(`/public/shops/${shop.id}/menu`)
+      .then((r) => {
+        setTabs(r.tabs ?? []);
+        setItems(r.items);
+      })
       .catch(() => setError(true));
   }, [open, items, shop.id]);
   return (
@@ -61,26 +68,22 @@ export function ShopMenu({ shop, defaultOpen = false }: { shop: PublicShopDto; d
         <CardContent className="flex flex-col gap-3 border-t border-border pt-3">
           {shop.description && <p className="whitespace-pre-wrap break-words text-sm text-muted-foreground">{shop.description}</p>}
           {error && <p className="text-sm text-muted-foreground">メニューを読み込めませんでした</p>}
-          {!items && !error && <p className="text-sm text-muted-foreground">読み込み中…</p>}
-          {items?.length === 0 && <p className="text-sm text-muted-foreground">メニューは準備中です</p>}
-          <ul className="flex flex-col gap-3">
-            {items?.map((it, i) =>
-              it.kind === "SET" && it.segments && it.segments.length > 0 ? (
-                <SetEntry key={i} it={it} money={money} />
-              ) : (
-                <li key={i} className={cn("flex items-start gap-3 text-sm", it.soldOut && "opacity-50")}>
-                  {it.imageUrl && <img src={it.imageUrl} alt="" width={64} height={64} loading="lazy" decoding="async" className="size-16 shrink-0 rounded-lg bg-muted object-cover" />}
-                  <div className="min-w-0 flex-1">
-                    <p className="break-words font-semibold">
-                      {it.name} {it.kind === "SET" && <Badge variant="muted">セット</Badge>} {it.soldOut && <Badge variant="destructive">売り切れ</Badge>}
-                    </p>
-                    {it.description && <p className="mt-0.5 whitespace-pre-wrap break-words text-xs text-muted-foreground">{it.description}</p>}
-                  </div>
-                  <p className="shrink-0 whitespace-nowrap font-bold">{it.price === null ? "" : money(it.price)}</p>
+          {!items && !error && (
+            <ul className="grid gap-2.5 sm:grid-cols-2" aria-busy="true" aria-label="読み込み中">
+              {[0, 1, 2, 3].map((i) => (
+                <li key={i} className="flex animate-pulse items-start gap-3 rounded-xl bg-card p-2.5">
+                  <span className="size-16 shrink-0 rounded-xl bg-muted" />
+                  <span className="flex-1 space-y-2 pt-1">
+                    <span className="block h-4 w-2/3 rounded bg-muted" />
+                    <span className="block h-3 w-1/3 rounded bg-muted" />
+                  </span>
                 </li>
-              ),
-            )}
-          </ul>
+              ))}
+            </ul>
+          )}
+          {items?.length === 0 && <p className="text-sm text-muted-foreground">メニューは準備中です</p>}
+          {items && items.length > 0 && <MenuList items={items} tabs={tabs} money={money} cart={cartOn ? mc : undefined} />}
+          {cartOn && items && items.length > 0 && <CartLauncher shopId={shop.id} shopName={shop.name} mc={mc} />}
         </CardContent>
       )}
     </Card>
@@ -88,56 +91,3 @@ export function ShopMenu({ shop, defaultOpen = false }: { shop: PublicShopDto; d
 }
 
 
-/** セットはタップで内訳が開く(セット名 → 内訳の区分 → 選べるもの) */
-function SetEntry({ it, money }: { it: PublicMenuItem; money: (n: number) => string }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <li className={cn("rounded-xl border border-border text-sm", it.soldOut && "opacity-50")}>
-      <button className="flex w-full items-start gap-3 p-2.5 text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
-        {it.imageUrl && <img src={it.imageUrl} alt="" width={64} height={64} loading="lazy" decoding="async" className="size-16 shrink-0 rounded-lg bg-muted object-cover" />}
-        <div className="min-w-0 flex-1">
-          <p className="break-words font-semibold">
-            {it.name} <Badge variant="muted">セット</Badge> {it.soldOut && <Badge variant="destructive">売り切れ</Badge>}
-          </p>
-          {it.description && <p className="mt-0.5 whitespace-pre-wrap break-words text-xs text-muted-foreground">{it.description}</p>}
-        </div>
-        <p className="shrink-0 whitespace-nowrap font-bold">{it.price === null ? "" : money(it.price)}</p>
-        <ChevronDown className={cn("mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} />
-      </button>
-      {open && (
-        <div className="flex flex-col gap-1.5 border-t border-border p-2.5">
-          {it.segments?.map((g, gi) => (
-            <SegmentEntry key={gi} g={g} money={money} />
-          ))}
-        </div>
-      )}
-    </li>
-  );
-}
-
-function SegmentEntry({ g, money }: { g: PublicMenuSegment; money: (n: number) => string }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="rounded-lg bg-muted/50">
-      <button className="flex w-full items-center gap-2 px-2.5 py-2 text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <span className="min-w-0 flex-1 break-words font-semibold">{g.name}</span>
-        <Badge variant={g.required ? "default" : "muted"}>{g.required ? "必須" : "任意"}</Badge>
-        <span className="shrink-0 text-xs text-muted-foreground">{g.pickCount}つ選ぶ</span>
-        <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} />
-      </button>
-      {open && (
-        <ul className="mx-2.5 mb-2 flex flex-col divide-y divide-border border-t border-border">
-          {g.items.map((x, xi) => (
-            <li key={xi} className={cn("flex items-center gap-2 py-2", x.soldOut && "opacity-50")}>
-              {x.imageUrl && <img src={x.imageUrl} alt="" width={40} height={40} loading="lazy" decoding="async" className="size-10 shrink-0 rounded-md bg-background object-cover" />}
-              <span className="min-w-0 flex-1 break-words">
-                {x.name} {x.soldOut && <Badge variant="destructive">売り切れ</Badge>}
-              </span>
-              <PriceDelta amount={x.surcharge} money={money} />
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}

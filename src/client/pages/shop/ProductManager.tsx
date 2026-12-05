@@ -1,6 +1,6 @@
 import { Archive, Pencil, Plus, Warehouse } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import type { PriceCutDto, ProductDto, SaleMode, TagDto } from "@shared/api";
+import type { PriceCutDto, ProductDto, ProductTabDto, SaleMode, TagDto } from "@shared/api";
 import { PriceView } from "@/components/PriceView";
 import { ErrorText, Field } from "@/components/Shell";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -17,6 +17,8 @@ import { useAction } from "@/lib/useAction";
 import { cn, yenText } from "@/lib/utils";
 import { useConfirm, useNotify, usePrompt } from "@/lib/confirm";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { AllergenPicker } from "@/components/Allergen";
+import type { AllergenKey } from "@shared/allergens";
 import { Checkbox } from "@/components/ui/checkbox";
 
 const MODE_LABEL: Record<SaleMode, string> = {
@@ -34,11 +36,15 @@ interface Draft {
   discountable: boolean;
   sortOrder: string;
   tagIds: string[];
+  allergens: AllergenKey[];
+  tabId: string;
   trackStock: boolean;
   stockQty: string;
   cost: string;
   image: MenuImageState;
 }
+/** 標準の「商品一覧」タブ(削除できない)を表す値 */
+const DEFAULT_TAB = "default";
 const EMPTY: Draft = {
   id: null,
   name: "",
@@ -48,6 +54,8 @@ const EMPTY: Draft = {
   discountable: true,
   sortOrder: "0",
   tagIds: [],
+  allergens: [],
+  tabId: DEFAULT_TAB,
   trackStock: false,
   stockQty: "",
   cost: "",
@@ -79,13 +87,16 @@ export function ProductManager({ shopId }: { shopId: string }) {
   const [cut, setCut] = useState<PriceCutDto | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [newTag, setNewTag] = useState("");
+  const [tabs, setTabs] = useState<ProductTabDto[]>([]);
+  const [tab, setTab] = useState(DEFAULT_TAB);
   const [showArchived, setShowArchived] = useState(false);
   const form = useAction();
   const row = useAction();
   const tagAction = useAction();
 
   const load = useCallback(async () => {
-    const [p, t] = await Promise.all([api<{ products: ProductDto[]; cut: PriceCutDto | null }>(`/catalog/${shopId}/products`), api<{ tags: TagDto[] }>(`/catalog/${shopId}/tags`)]);
+    const [p, t, tb] = await Promise.all([api<{ products: ProductDto[]; cut: PriceCutDto | null }>(`/catalog/${shopId}/products`), api<{ tags: TagDto[] }>(`/catalog/${shopId}/tags`), api<{ tabs: ProductTabDto[] }>(`/catalog/${shopId}/tabs`)]);
+    setTabs(tb.tabs);
     setProducts(p.products);
     setCut(p.cut);
     setTags(t.tags);
@@ -104,6 +115,8 @@ export function ProductManager({ shopId }: { shopId: string }) {
       discountable: p.discountable,
       sortOrder: String(p.sortOrder),
       tagIds: p.tags.map((t) => t.id),
+      allergens: p.allergens,
+      tabId: p.tabId ?? DEFAULT_TAB,
       trackStock: p.trackStock,
       stockQty: p.stockQty === null ? "" : String(p.stockQty),
       cost: p.cost === null || p.cost === undefined ? "" : String(p.cost),
@@ -124,6 +137,8 @@ export function ProductManager({ shopId }: { shopId: string }) {
         discountable: draft.discountable,
         sortOrder: Number(draft.sortOrder || 0),
         tagIds: draft.tagIds,
+        allergens: draft.allergens,
+        tabId: draft.tabId === DEFAULT_TAB ? null : draft.tabId,
         cost: draft.cost === "" ? null : Number(draft.cost),
       };
       if (draft.id) {
@@ -197,7 +212,32 @@ export function ProductManager({ shopId }: { shopId: string }) {
     });
   };
 
-  const shown = products.filter((p) => showArchived || p.status !== "ARCHIVED");
+  // タブが2つ以上あるときだけ、タブで絞る(標準の「商品一覧」は、タブを決めていない商品)
+  const curTab = tabs.some((t) => t.id === tab) ? tab : DEFAULT_TAB;
+  const shown = products.filter((p) => (showArchived || p.status !== "ARCHIVED") && (tabs.length === 0 || (p.tabId ?? DEFAULT_TAB) === curTab));
+  const tabAct = useAction();
+  const addTab = () =>
+    void tabAct.run(async () => {
+      const name = await prompt("新しいタブの名前を入力してください(例: フード / ドリンク)", { title: "タブを追加", required: true, action: "追加する" });
+      if (!name?.trim()) return;
+      const r = await api<{ id: string }>(`/catalog/${shopId}/tabs`, { body: { name: name.trim() } });
+      await load();
+      setTab(r.id);
+    });
+  const renameTab = (t: ProductTabDto) =>
+    void tabAct.run(async () => {
+      const name = await prompt("タブの新しい名前を入力してください", { title: "タブの名前を変える", defaultValue: t.name, required: true, action: "変更する" });
+      if (!name?.trim() || name.trim() === t.name) return;
+      await api(`/catalog/${shopId}/tabs/${t.id}`, { method: "PATCH", body: { name: name.trim() } });
+      await load();
+    });
+  const removeTab = (t: ProductTabDto) =>
+    void tabAct.run(async () => {
+      if (!(await confirm(`タブ「${t.name}」を削除します。中の商品は「商品一覧」に戻ります。よろしいですか?`, { action: "削除する", destructive: true }))) return;
+      await api(`/catalog/${shopId}/tabs/${t.id}`, { method: "DELETE" });
+      setTab(DEFAULT_TAB);
+      await load();
+    });
 
   return (
     <div className="flex flex-col gap-4">
@@ -248,6 +288,26 @@ export function ProductManager({ shopId }: { shopId: string }) {
               </Field>
               <Field label="説明(任意)" hint="メニューに表示されます(500文字まで。改行できます)">
                 <Textarea value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} maxLength={500} rows={3} className="min-h-20" />
+              </Field>
+              {tabs.length > 0 && (
+                <Field label="タブ" hint="商品一覧のどのタブに表示するか">
+                  <Select value={draft.tabId} onValueChange={(tabId) => setDraft({ ...draft, tabId })}>
+                    <SelectTrigger className="h-10" aria-label="タブ">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={DEFAULT_TAB}>商品一覧</SelectItem>
+                      {tabs.map((t) => (
+                        <SelectItem key={t.id} value={t.id}>
+                          {t.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              )}
+              <Field label="アレルゲン(特定原材料7品目)" hint="使っているものを選びます。メニューにロゴで表示され、お客様がアレルゲンを避けた絞り込みにも使われます">
+                <AllergenPicker value={draft.allergens} onChange={(allergens) => setDraft({ ...draft, allergens })} />
               </Field>
               {tags.filter((t) => t.active).length > 0 && (
                 <Field label="タグ">
@@ -354,6 +414,37 @@ export function ProductManager({ shopId }: { shopId: string }) {
         </CardHeader>
         <CardContent className="flex flex-col divide-y divide-border">
           <ErrorText message={row.error} />
+          <ErrorText message={tabAct.error} />
+          <div className="flex flex-wrap items-center gap-2 pb-3">
+            {tabs.length > 0 && (
+              <div role="tablist" aria-label="商品一覧のタブ" className="flex flex-wrap gap-1.5">
+                {[{ id: DEFAULT_TAB, name: "商品一覧" }, ...tabs].map((t) => (
+                  <button
+                    key={t.id}
+                    role="tab"
+                    aria-selected={curTab === t.id}
+                    onClick={() => setTab(t.id)}
+                    className={cn("h-9 rounded-full px-4 text-sm font-semibold", curTab === t.id ? "bg-primary text-primary-foreground" : "bg-accent")}
+                  >
+                    {t.name}
+                  </button>
+                ))}
+              </div>
+            )}
+            <Button variant="outline" size="sm" onClick={addTab} disabled={tabAct.pending}>
+              <Plus className="!size-4" /> タブを追加
+            </Button>
+            {curTab !== DEFAULT_TAB && (
+              <>
+                <Button variant="ghost" size="sm" onClick={() => renameTab(tabs.find((t) => t.id === curTab)!)} disabled={tabAct.pending}>
+                  名前を変える
+                </Button>
+                <Button variant="ghost" size="sm" className="text-destructive" onClick={() => removeTab(tabs.find((t) => t.id === curTab)!)} disabled={tabAct.pending}>
+                  このタブを削除
+                </Button>
+              </>
+            )}
+          </div>
           {shown.length === 0 && <p className="py-2 text-sm text-muted-foreground">まだ商品がありません</p>}
           {shown.map((p) => (
             <div key={p.id} className={cn("flex flex-col gap-2 py-3", p.status === "ARCHIVED" && "opacity-50")}>

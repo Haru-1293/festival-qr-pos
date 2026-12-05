@@ -1,3 +1,4 @@
+import { PageSkeleton } from "@/components/ui/skeleton";
 import { Store, UserPlus } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
@@ -52,7 +53,7 @@ function AddManagerDialog({ shop, onClose }: { shop: ShopDto; onClose: () => voi
         <div className="rounded-lg bg-muted px-3 py-2 text-sm">
           <p className="mb-1 font-semibold">いまの店舗責任者</p>
           {managers === null ? (
-            <p className="text-muted-foreground">読み込み中…</p>
+            <PageSkeleton rows={2} />
           ) : managers.length === 0 ? (
             <p className="text-muted-foreground">まだいません</p>
           ) : (

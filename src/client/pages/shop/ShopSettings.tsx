@@ -1,3 +1,4 @@
+import { PageSkeleton } from "@/components/ui/skeleton";
 import { Copy, ExternalLink } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -190,7 +191,7 @@ export function ShopSettings({ shopId }: { shopId: string }) {
         </CardHeader>
         <CardContent className="flex flex-col gap-5">
           {opts === null ? (
-            <p className="text-sm text-muted-foreground">読み込み中…</p>
+            <PageSkeleton rows={2} />
           ) : (
             <>
               <Row

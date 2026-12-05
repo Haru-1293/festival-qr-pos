@@ -1,7 +1,7 @@
 import { walletNotExpiredSql } from "../lib/expiry";
 import { Hono } from "hono";
 import { z } from "zod";
-import type { PaySession, PayStatus, Quote } from "@shared/api";
+import type { CartItemInput, PaySession, PayStatus, Quote } from "@shared/api";
 import type { AppEnv } from "../env";
 import { auditStmt, auditStmtIfExists } from "../lib/audit";
 import { bumpCatalogStmt, buildPosCatalog } from "../lib/catalog";
@@ -12,8 +12,8 @@ import { sha256Hex, verifyPin } from "../lib/crypto";
 import { badRequest, conflict, forbidden, notFound } from "../lib/errors";
 import { newId } from "../lib/ids";
 import { loadPayResult, orderNo, quoteCart, type CartQuote } from "../lib/order";
-import { CARD_QR_PATTERN, WALLET_QR_PATTERN } from "../lib/qr";
-import { getOperations } from "../lib/settings";
+import { CARD_QR_PATTERN, CART_QR_PATTERN, WALLET_QR_PATTERN } from "../lib/qr";
+import { getCartOrderEnabled, getOperations } from "../lib/settings";
 import { zv as zValidator } from "../lib/validate";
 import { assertShopAccess, requireAuth, requireRole } from "../middleware/auth";
 
@@ -24,7 +24,7 @@ const requestIdSchema = z
   .min(16, "リクエストIDが短すぎます")
   .max(64)
   .regex(/^[A-Za-z0-9_-]+$/, "リクエストIDの形式が正しくありません");
-const cartSchema = z
+export const cartSchema = z
   .array(
     z
       .object({
@@ -141,6 +141,39 @@ export const posRoutes = new Hono<AppEnv>()
     const { items, couponCode } = c.req.valid("json");
     c.header("Cache-Control", "no-store");
     return c.json(publicQuote(await quoteCart(c.env.DB, shopId, items, Date.now(), couponCode || null)));
+  })
+
+  // お客様の「カート入りQR」を読み取る。カートの中身を返す(レジのカートに入れる)。決済はしない。QRは1回だけ使える
+  .post("/:shopId/cart/scan", shopParam, zValidator("json", z.object({ token: z.string().trim().max(100) })), async (c) => {
+    const auth = requireAuth(c);
+    const { shopId } = c.req.valid("param");
+    assertShopAccess(auth, shopId);
+    const { token } = c.req.valid("json");
+    if (!CART_QR_PATTERN.test(token)) throw badRequest("お客様のカートのQRではありません", "INVALID_QR");
+    const db = c.env.DB;
+    if (!(await getCartOrderEnabled(db))) throw forbidden("カート入りQRは使えない設定になっています", "CART_DISABLED");
+    const hash = await sha256Hex(token);
+    const now = Date.now();
+    const res = await db
+      .prepare(
+        `UPDATE cart_slips SET consumed_at = ?, consumed_by_user_id = ?
+          WHERE token_hash = ? AND shop_id = ? AND consumed_at IS NULL AND invalidated_at IS NULL AND expires_at > ? RETURNING items_json, user_id`,
+      )
+      .bind(now, auth.userId, hash, shopId, now)
+      .first<{ items_json: string; user_id: string }>();
+    if (!res) {
+      const t = await db.prepare("SELECT shop_id, consumed_at, invalidated_at, expires_at FROM cart_slips WHERE token_hash = ?").bind(hash).first<{ shop_id: string; consumed_at: number | null; invalidated_at: number | null; expires_at: number }>();
+      if (!t) throw badRequest("このQRは無効です", "INVALID_QR");
+      if (t.shop_id !== shopId) throw badRequest("ほかの店舗のカートです", "CART_OTHER_SHOP");
+      if (t.consumed_at !== null) throw badRequest("このカートはすでに読み取られています", "QR_USED");
+      if (t.invalidated_at !== null) throw badRequest("新しいカートのQRが作られたため、このQRは使えません", "QR_REPLACED");
+      throw badRequest("QRの有効期限が切れています。新しいQRを表示してもらってください", "QR_EXPIRED");
+    }
+    const nick = await db.prepare("SELECT nickname FROM users WHERE id = ?").bind(res.user_id).first<{ nickname: string }>();
+    const items = JSON.parse(res.items_json) as CartItemInput[];
+    await db.batch([auditStmt(db, { actor: auth, action: "cart.scan", targetType: "cart_slip", targetId: hash.slice(0, 16), after: { shopId, lines: items.length } })]);
+    c.header("Cache-Control", "no-store");
+    return c.json({ items, customerNickname: nick?.nickname ?? null });
   })
 
   // お客様のQRを読み取る。QRはここで消費され、決済セッション(猶予は設定値、既定5分)ができる。

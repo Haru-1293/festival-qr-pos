@@ -47,8 +47,8 @@ function load(key: string): Cart {
  * レジのカート。再読み込みや通信断でも消えないよう、端末のブラウザに保存する(保存できない環境でも動く)。
  * 価格は保存しない(数量と選んだ内訳だけ)。価格は常に、いまの商品一覧とサーバーの見積もりで決まる。
  */
-export function useCart(shopId: string) {
-  const storageKey = `festival-pos-cart:${shopId}`;
+export function useCart(shopId: string, scope = "festival-pos-cart") {
+  const storageKey = `${scope}:${shopId}`;
   const [cart, setCart] = useState<Cart>(() => load(storageKey));
 
   useEffect(() => {

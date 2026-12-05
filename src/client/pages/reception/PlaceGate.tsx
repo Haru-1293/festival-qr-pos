@@ -1,3 +1,4 @@
+import { PageSkeleton } from "@/components/ui/skeleton";
 import { MapPin } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { ReceptionPlaceDto, ReceptionSummary } from "@shared/api";
@@ -33,7 +34,7 @@ export function PlaceGate({ children }: { children: ReactNode }) {
         </Button>
       </div>
     );
-  if (!places) return <p className="p-6 text-center text-sm text-muted-foreground">読み込み中…</p>;
+  if (!places) return <PageSkeleton />;
   if (places.length <= 1) return <>{children}</>;
 
   const current = places.find((p) => p.id === placeId) ?? null;

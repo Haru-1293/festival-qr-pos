@@ -1,4 +1,5 @@
 import type { Role, ShopStatus, UserStatus } from "./roles";
+import type { AllergenKey } from "./allergens";
 
 export interface ApiErrorBody {
   error: { code: string; message: string; details?: unknown };
@@ -215,6 +216,10 @@ export interface ProductDto {
   discountable: boolean;
   sortOrder: number;
   tags: { id: string; name: string; color: string | null }[];
+  /** アレルゲン(特定原材料7品目) */
+  allergens: AllergenKey[];
+  /** 商品一覧のタブ(null は標準の「商品一覧」) */
+  tabId: string | null;
   /** 原価(任意)。店舗責任者・全体管理者向けの一覧にだけ入る。未入力は null */
   cost?: number | null;
 }
@@ -712,6 +717,8 @@ export interface ShopOrderRow {
   status: string;
   items: string | null;
   clerkNickname: string | null;
+  /** 使ったクーポンの名前(なければ null/省略) */
+  coupons?: string | null;
 }
 export interface ProductSalesRow {
   name: string;
@@ -815,22 +822,35 @@ export interface PublicShopDto {
   imageSize: "SMALL" | "MEDIUM" | "LARGE";
 }
 
+export interface ProductTabDto {
+  id: string;
+  name: string;
+}
+
 export interface PublicMenuItem {
+  /** 商品一覧のタブ(null は標準のタブ。セットも標準) */
+  tabId: string | null;
+  /** 商品ID(セットはセットID)。カート入りQRに使う */
+  id: string;
   name: string;
   price: number | null;
   description: string | null;
   imageUrl: string | null;
   soldOut: boolean;
   kind: "PRODUCT" | "SET";
+  /** 商品のアレルゲン(セットは内訳ごと) */
+  allergens: AllergenKey[];
   /** セットの内訳(お客さん向けの表示用) */
   segments?: PublicMenuSegment[];
 }
 
 export interface PublicMenuSegment {
+  id: string;
   name: string;
   required: boolean;
   pickCount: number;
-  items: { name: string; imageUrl: string | null; surcharge: number; blank: boolean; soldOut: boolean }[];
+  allowDuplicate: boolean;
+  items: { productId: string; name: string; description: string | null; imageUrl: string | null; allergens: AllergenKey[]; surcharge: number; blank: boolean; soldOut: boolean }[];
 }
 
 export interface TimeSeriesPoint {

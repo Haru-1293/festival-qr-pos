@@ -13,6 +13,7 @@ export const SETTING_KEYS = {
   resetTtlMinutes: "password_reset.ttl_minutes",
   shopImageSize: "shops.image_size",
   theme: "ui.theme",
+  cartOrder: "orders.cart_qr_enabled",
   publicBaseUrl: "mail.public_base_url",
 } as const;
 
@@ -95,6 +96,11 @@ export function formatMinutes(m: number): string {
   if (m % 1440 === 0) return `${m / 1440}日`;
   if (m % 60 === 0) return `${m / 60}時間`;
   return `${m}分`;
+}
+
+/** お客様が作るカート入りQR(店員がレジに読み込む)を使うか。既定はオフ */
+export async function getCartOrderEnabled(db: D1Database): Promise<boolean> {
+  return (await getSetting<boolean>(db, SETTING_KEYS.cartOrder, false)) === true;
 }
 
 /** 店舗画像の表示サイズ(お客様の店舗一覧・メニュー)。既定は中 */

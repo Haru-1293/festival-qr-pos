@@ -31,6 +31,8 @@ import { lazyRetry } from "@/lib/lazyRetry";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { BrowserRouter, Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { cn } from "@/lib/utils";
+import { PageSkeleton } from "@/components/ui/skeleton";
+import { prefetchScreens } from "@/lib/lazyRetry";
 import { ConsoleLayout, Page, type NavItem } from "@/components/layout/ConsoleLayout";
 import { RoleGate } from "@/components/layout/RoleGate";
 import { AuthProvider, useAuth } from "@/lib/auth";
@@ -72,6 +74,8 @@ const ProductManager = lazyRetry(() => import("@/pages/shop/ProductManager").the
 const RefundManager = lazyRetry(() => import("@/pages/shop/RefundManager").then((m) => ({ default: m.RefundManager })));
 const SetManager = lazyRetry(() => import("@/pages/shop/SetManager").then((m) => ({ default: m.SetManager })));
 const ShopCoupons = lazyRetry(() => import("@/pages/shop/ShopCoupons").then((m) => ({ default: m.ShopCoupons })));
+const AdminOrderHistory = lazyRetry(() => import("@/pages/shop/OrderHistory").then((m) => ({ default: m.AdminOrderHistory })));
+const OrderHistory = lazyRetry(() => import("@/pages/shop/OrderHistory").then((m) => ({ default: m.OrderHistory })));
 const ShopDetailView = lazyRetry(() => import("@/pages/shop/ShopDetailView").then((m) => ({ default: m.ShopDetailView })));
 const ShopSettings = lazyRetry(() => import("@/pages/shop/ShopSettings").then((m) => ({ default: m.ShopSettings })));
 const StaffManager = lazyRetry(() => import("@/pages/shop/StaffManager").then((m) => ({ default: m.StaffManager })));
@@ -110,6 +114,7 @@ const ADMIN_NAV: NavItem[] = [
 ];
 const SHOP_NAV: NavItem[] = [
   { to: "/manager", label: "売上", icon: BarChart3, end: true },
+  { to: "/manager/history", label: "取引履歴", icon: History },
   { to: "/manager/register", label: "レジ", icon: Calculator },
   { to: "/manager/orders", label: "注文ステータス", icon: ChefHat },
   { to: "/manager/cancel", label: "注文取消し", icon: Ban },
@@ -125,6 +130,7 @@ const SHOP_NAV: NavItem[] = [
 const CLERK_NAV: NavItem[] = [
   { to: "/clerk", label: "レジ", icon: Calculator, end: true },
   { to: "/clerk/orders", label: "注文ステータス", icon: ChefHat },
+  { to: "/clerk/history", label: "取引履歴", icon: History },
   { to: "/clerk/cancel", label: "注文取消し", icon: Ban },
   { to: "/clerk/stock", label: "在庫", icon: Boxes },
   { to: "/clerk/balance", label: "残高照会", icon: ScanSearch },
@@ -184,15 +190,25 @@ function ScrollToTop() {
   return null;
 }
 
+/** ログインできたら、ほかの画面のファイルを、ひまな時間に先読みする(タブを切り替えたときの待ち時間を減らす) */
+function PrefetchScreens() {
+  const { me } = useAuth();
+  useEffect(() => {
+    if (me) prefetchScreens();
+  }, [me]);
+  return null;
+}
+
 export default function App() {
   return (
     <AuthProvider>
       <ConfirmProvider>
         <BrowserRouter>
           <ScrollToTop />
+          <PrefetchScreens />
           <OfflineBanner />
           <ErrorBoundary>
-          <Suspense fallback={<div className="p-8 text-center text-sm text-muted-foreground">読み込み中…</div>}>
+          <Suspense fallback={<PageSkeleton />}>
             <Routes>
               {/* 訪問者・お客様 */}
               <Route path="/" element={<LandingPage />} />
@@ -236,6 +252,14 @@ export default function App() {
                 }
               >
                 <Route index element={<AdminSales />} />
+                <Route
+                  path="shops/:shopId/history"
+                  element={
+                    <Page width="lg">
+                      <AdminOrderHistory />
+                    </Page>
+                  }
+                />
                 <Route
                   path="shops/:shopId"
                   element={
@@ -350,7 +374,7 @@ export default function App() {
                     <WithShop>
                       {(id) => (
                         <Page width="lg">
-                          <ShopDetailView shopId={id} />
+                          <ShopDetailView shopId={id} historyTo="/manager/history" />
                         </Page>
                       )}
                     </WithShop>
@@ -368,6 +392,7 @@ export default function App() {
                     </WithShop>
                   }
                 />
+                <Route path="history" element={<WithShop>{(id) => <Page width="lg"><OrderHistory shopId={id} /></Page>}</WithShop>} />
                 <Route path="register" element={<WithShop>{(id) => <PosCatalog shopId={id} />}</WithShop>} />
                 <Route path="orders" element={<WithShop>{(id) => <OrdersBoard shopId={id} />}</WithShop>} />
                 <Route path="cancel" element={<WithShop>{(id) => <OrderCancel shopId={id} />}</WithShop>} />
@@ -464,6 +489,7 @@ export default function App() {
                 }
               >
                 <Route index element={<WithShop>{(id) => <PosCatalog shopId={id} />}</WithShop>} />
+                <Route path="history" element={<WithShop>{(id) => <Page width="lg"><OrderHistory shopId={id} /></Page>}</WithShop>} />
                 <Route path="orders" element={<WithShop>{(id) => <OrdersBoard shopId={id} />}</WithShop>} />
                 <Route path="cancel" element={<WithShop>{(id) => <OrderCancel shopId={id} />}</WithShop>} />
                 <Route

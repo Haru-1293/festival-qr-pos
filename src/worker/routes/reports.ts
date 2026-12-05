@@ -293,6 +293,103 @@ export const reportRoutes = new Hono<AppEnv>()
     },
   )
 
+  // 取引履歴の検索(新設の取引履歴ページ用)。店員・店舗責任者・全体管理者(自店舗のみ)。絞り込み: 期間・商品・セット・クーポン・支払方法・返金・注文番号
+  .get(
+    "/shops/:shopId/order-history",
+    requireRole("ADMIN", "SHOP_MANAGER", "CLERK"),
+    shopParam,
+    zValidator(
+      "query",
+      range.extend({
+        before: z.coerce.number().int().min(0).optional(),
+        beforeId: z.string().max(40).optional(),
+        limit: z.coerce.number().int().min(1).max(100).default(30),
+        productId: z.string().length(26).optional(),
+        setId: z.string().length(26).optional(),
+        coupon: z.enum(["with", "without"]).optional(),
+        source: z.enum(["CARD", "PHONE"]).optional(),
+        refund: z.enum(["with", "without"]).optional(),
+        orderNo: z.string().trim().max(30).optional(),
+      }),
+    ),
+    async (c) => {
+      const { shopId } = c.req.valid("param");
+      assertShopAccess(requireAuth(c), shopId);
+      const q = c.req.valid("query");
+      const [from, to] = bounds(q);
+      const where = ["o.shop_id = ?", ORDER_WHERE];
+      const args: (string | number)[] = [shopId, from, to];
+      if (q.before !== undefined) {
+        where.push("(o.paid_at < ? OR (o.paid_at = ? AND o.id < ?))");
+        args.push(q.before, q.before, q.beforeId ?? "\uffff");
+      }
+      if (q.productId) {
+        // 単品の行か、セットの内訳に含まれる商品
+        where.push("EXISTS (SELECT 1 FROM order_lines l WHERE l.order_id = o.id AND (l.product_id = ? OR EXISTS (SELECT 1 FROM order_line_components k WHERE k.order_line_id = l.id AND k.product_id = ?)))");
+        args.push(q.productId, q.productId);
+      }
+      if (q.setId) {
+        where.push("EXISTS (SELECT 1 FROM order_lines l WHERE l.order_id = o.id AND l.set_id = ?)");
+        args.push(q.setId);
+      }
+      if (q.coupon === "with") where.push("EXISTS (SELECT 1 FROM order_discounts d WHERE d.order_id = o.id AND d.kind IN ('COMMON_COUPON','ONE_TIME_COUPON'))");
+      if (q.coupon === "without") where.push("NOT EXISTS (SELECT 1 FROM order_discounts d WHERE d.order_id = o.id AND d.kind IN ('COMMON_COUPON','ONE_TIME_COUPON'))");
+      if (q.source) {
+        where.push(q.source === "CARD" ? "o.pay_source = 'CARD'" : "o.pay_source <> 'CARD'");
+      }
+      if (q.refund === "with") where.push("o.refunded_total > 0");
+      if (q.refund === "without") where.push("o.refunded_total = 0");
+      if (q.orderNo) {
+        where.push("o.order_no LIKE ? ESCAPE '\\'");
+        args.push(`%${q.orderNo.replace(/[\\%_]/g, (m) => `\\${m}`)}%`);
+      }
+      const { results } = await c.env.DB
+        .prepare(
+          `SELECT o.id, o.order_no, o.paid_at, o.pay_source, o.subtotal, o.discount_total, o.total_paid, o.refunded_total, o.status,
+                  (SELECT group_concat(name_snapshot || '×' || quantity, ' / ') FROM order_lines l WHERE l.order_id = o.id) AS items,
+                  (SELECT group_concat(name_snapshot, ' / ') FROM order_discounts d WHERE d.order_id = o.id AND d.kind IN ('COMMON_COUPON','ONE_TIME_COUPON')) AS coupons,
+                  u.nickname AS clerk
+             FROM orders o LEFT JOIN users u ON u.id = o.clerk_user_id
+            WHERE ${where.join(" AND ")} ORDER BY o.paid_at DESC, o.id DESC LIMIT ?`,
+        )
+        .bind(...args, q.limit + 1)
+        .all<{ id: string; order_no: string; paid_at: number; pay_source: string; subtotal: number; discount_total: number; total_paid: number; refunded_total: number; status: string; items: string | null; coupons: string | null; clerk: string | null }>();
+      const page = results.slice(0, q.limit);
+      const last = page[page.length - 1];
+      c.header("Cache-Control", "no-store");
+      return c.json({
+        orders: page.map(
+          (o): ShopOrderRow => ({
+            id: o.id,
+            orderNo: o.order_no,
+            paidAt: o.paid_at,
+            source: o.pay_source === "CARD" ? "CARD" : "PHONE",
+            subtotal: o.subtotal,
+            discountTotal: o.discount_total,
+            totalPaid: o.total_paid,
+            refundedTotal: o.refunded_total,
+            status: o.status,
+            items: o.items,
+            clerkNickname: o.clerk,
+            coupons: o.coupons,
+          }),
+        ),
+        next: results.length > q.limit && last ? { before: last.paid_at, beforeId: last.id } : null,
+      });
+    },
+  )
+  // 取引履歴の絞り込みに使う、店舗の商品・セットの一覧(過去に売った分も含む)
+  .get("/shops/:shopId/order-history/options", requireRole("ADMIN", "SHOP_MANAGER", "CLERK"), shopParam, async (c) => {
+    const { shopId } = c.req.valid("param");
+    assertShopAccess(requireAuth(c), shopId);
+    const [p, st] = await Promise.all([
+      c.env.DB.prepare("SELECT id, name FROM products WHERE shop_id = ? ORDER BY sort_order, created_at").bind(shopId).all<{ id: string; name: string }>(),
+      c.env.DB.prepare("SELECT id, name FROM sets WHERE shop_id = ? ORDER BY sort_order, created_at").bind(shopId).all<{ id: string; name: string }>(),
+    ]);
+    c.header("Cache-Control", "no-store");
+    return c.json({ products: p.results, sets: st.results });
+  })
+
   .get("/shops/:shopId/orders.csv", requireRole("ADMIN", "SHOP_MANAGER"), shopParam, zValidator("query", range), async (c) => {
     const { shopId } = c.req.valid("param");
     assertShopAccess(requireAuth(c), shopId);

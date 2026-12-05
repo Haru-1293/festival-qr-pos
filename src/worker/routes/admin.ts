@@ -14,7 +14,7 @@ import { getExpiryPolicy, validatePolicy } from "../lib/expiry";
 import { newId } from "../lib/ids";
 import { listPlaces } from "../lib/places";
 import { historyStmt } from "../lib/shopname";
-import { DEFAULT_IMAGE_CACHE_SECONDS, MAX_IMAGE_CACHE_SECONDS, MAX_LOGIN_LIMIT_ATTEMPTS, MAX_LOGIN_LIMIT_WINDOW, MAX_RESET_TTL_MINUTES, SETTING_KEYS, getShopImageSize, getTheme, getResetTtlMinutes, getLoginLimit, getCurrency, getImageCacheSeconds, getOperations, resetImageCacheMemo, setSettingStmt } from "../lib/settings";
+import { DEFAULT_IMAGE_CACHE_SECONDS, MAX_IMAGE_CACHE_SECONDS, MAX_LOGIN_LIMIT_ATTEMPTS, MAX_LOGIN_LIMIT_WINDOW, MAX_RESET_TTL_MINUTES, SETTING_KEYS, getShopImageSize, getCartOrderEnabled, getTheme, getResetTtlMinutes, getLoginLimit, getCurrency, getImageCacheSeconds, getOperations, resetImageCacheMemo, setSettingStmt } from "../lib/settings";
 import { readLoginQr, buildReceptionQrIssue, createStaffUser, getUserBasic, isUniqueViolation, listUsers } from "../lib/users";
 import { nicknameSchema, passwordSchema, staffLoginIdSchema } from "../lib/validation";
 import { requireAuth, requireRole } from "../middleware/auth";
@@ -491,6 +491,19 @@ export const adminRoutes = new Hono<AppEnv>()
       auditStmt(c.env.DB, { actor: auth, action: "settings.reset_ttl", targetType: "settings", targetId: SETTING_KEYS.resetTtlMinutes, before: { minutes: before }, after: { minutes } }),
     ]);
     return c.json({ minutes });
+  })
+
+  // カート入りQR(お客様がカートを作り、QRを店員に読み取ってもらう)のオン・オフ。注文の確定や決済はしない
+  .get("/settings/cart-order", async (c) => c.json({ enabled: await getCartOrderEnabled(c.env.DB) }))
+  .put("/settings/cart-order", zValidator("json", z.object({ enabled: z.boolean() })), async (c) => {
+    const auth = requireAuth(c);
+    const { enabled } = c.req.valid("json");
+    const before = await getCartOrderEnabled(c.env.DB);
+    await c.env.DB.batch([
+      setSettingStmt(c.env.DB, SETTING_KEYS.cartOrder, enabled, auth.userId),
+      auditStmt(c.env.DB, { actor: auth, action: "settings.cart_order", targetType: "settings", targetId: SETTING_KEYS.cartOrder, before: { enabled: before }, after: { enabled } }),
+    ]);
+    return c.json({ enabled });
   })
 
   // 画面の色(主色と、その上の文字色)

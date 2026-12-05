@@ -15,6 +15,7 @@ import { useAction } from "@/lib/useAction";
 import { useConfirm } from "@/lib/confirm";
 import { GlobalExpiryCards } from "./GlobalExpiryCards";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
+import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 /** 緊急停止: お金が動く入口(レジの読み取り・確定、受付のチャージ・払戻し、顧客のQR発行)を止める */
@@ -229,6 +230,47 @@ function ResetTtlCard() {
 }
 
 /** 店舗画像の表示サイズ(小・中・大)。お客様の店舗一覧とメニューの見出しに効く */
+/** お客様のカート入りQR(マイページでカートを作り、QRを店員に読み取ってもらう)のオン・オフ */
+function CartOrderCard() {
+  const [on, setOn] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const act = useAction();
+  const { refresh } = useAuth();
+  useEffect(() => {
+    api<{ enabled: boolean }>("/admin/settings/cart-order")
+      .then((r) => setOn(r.enabled))
+      .catch(() => undefined)
+      .finally(() => setLoaded(true));
+  }, []);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>カート入りQR</CardTitle>
+        <CardDescription>
+          お客様がマイページのメニューでカートを作り、そのQRをレジで店員に見せると、カートの中身がレジに入ります。クーポンは店員が入力し、お支払いは通常どおりレジで行います(お客様が事前に注文・決済することはできません)。既定はオフです。
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <label className="flex items-center gap-3 text-sm font-semibold">
+          <Switch
+            checked={on}
+            disabled={!loaded || act.pending}
+            onCheckedChange={(v) =>
+              void act.run(async () => {
+                await api("/admin/settings/cart-order", { method: "PUT", body: { enabled: v } });
+                setOn(v);
+                await refresh();
+              })
+            }
+          />
+          {on ? "オン(お客様がカートQRを作れます)" : "オフ"}
+        </label>
+        <ErrorText message={act.error} />
+      </CardContent>
+    </Card>
+  );
+}
+
 function ShopImageSizeCard() {
   const [size, setSize] = useState<"SMALL" | "MEDIUM" | "LARGE">("MEDIUM");
   const [note, setNote] = useState<string | null>(null);
@@ -460,6 +502,7 @@ export function AdminSettings() {
       <LoginLimitCard />
       <ResetTtlCard />
       <ShopImageSizeCard />
+      <CartOrderCard />
       <ThemeCard />
       <GlobalExpiryCards part="expiry" />
       <Card>

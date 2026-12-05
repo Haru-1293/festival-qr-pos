@@ -1,6 +1,8 @@
+import { PageSkeleton } from "@/components/ui/skeleton";
 import { Ban, Check, CloudOff, Minus, Plus, Search, Settings2, Tag, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ProductDto, SetDto } from "@shared/api";
+import { CartScan } from "./CartScan";
 import { SetPicker } from "@/components/SetPicker";
 import { PriceView } from "@/components/PriceView";
 import { ErrorText } from "@/components/Shell";
@@ -33,7 +35,7 @@ function hm(ms: number) {
  * カートの点数・金額は画面上部に常に出る(広い画面では右にカート欄)。値下げ・売り切れはリアルタイムに反映される
  */
 export function PosCatalog({ shopId }: { shopId: string }) {
-  const { money } = useAuth();
+  const { money, settings } = useAuth();
   const { catalog, offline, refresh } = useCatalog(shopId);
   const [tag, setTag] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -184,6 +186,15 @@ export function PosCatalog({ shopId }: { shopId: string }) {
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="商品名で探す" className="h-10 pl-9 text-sm" aria-label="商品名で探す" />
         </div>
+        {settings.cartOrder && (
+          <CartScan
+            shopId={shopId}
+            onLoad={(loaded, nickname) => {
+              for (const it of loaded) add(it.setId ? { setId: it.setId, picks: it.picks } : { productId: it.productId }, it.quantity);
+              setNotice(`${nickname ? `${nickname}さんの` : "お客様の"}カート(${loaded.length}種類)をレジに入れました。クーポンは会計の画面で入力してください`);
+            }}
+          />
+        )}
         <Button variant={manage ? "default" : "outline"} size="sm" className="h-10" onClick={() => setManage(!manage)} aria-pressed={manage}>
           <Settings2 className="!size-4" /> 売り切れ操作
         </Button>
@@ -203,7 +214,7 @@ export function PosCatalog({ shopId }: { shopId: string }) {
         </div>
       )}
 
-      {!catalog && <p className="p-6 text-center text-sm text-muted-foreground">読み込み中…</p>}
+      {!catalog && <PageSkeleton />}
       {catalog && items.length === 0 && <p className="p-6 text-center text-sm text-muted-foreground">販売中の商品がありません</p>}
       {(catalog?.sets.length ?? 0) > 0 && (
         <section aria-label="セット" className="flex flex-col gap-2">

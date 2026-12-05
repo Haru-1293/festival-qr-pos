@@ -1,3 +1,4 @@
+import { PageSkeleton } from "@/components/ui/skeleton";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { AdminCashSummary, CashTotals, ClosingDto, ReceptionPlaceDto } from "@shared/api";
 import { ErrorText, Field } from "@/components/Shell";
@@ -76,7 +77,7 @@ export function AdminCash() {
     });
   };
 
-  if (!summary) return <p className="p-6 text-center text-sm text-muted-foreground">読み込み中…</p>;
+  if (!summary) return <PageSkeleton />;
 
   return (
     <div className="grid gap-4 md:grid-cols-2">
