@@ -118,7 +118,7 @@ function SetEntry({ it, money }: { it: PublicMenuItem; money: (n: number) => str
 function SegmentEntry({ g, money }: { g: PublicMenuSegment; money: (n: number) => string }) {
   const [open, setOpen] = useState(false);
   return (
-    <div className="rounded-lg border-2 border-input bg-card">
+    <div className="rounded-lg bg-muted/50">
       <button className="flex w-full items-center gap-2 px-2.5 py-2 text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
         <span className="min-w-0 flex-1 break-words font-semibold">{g.name}</span>
         <Badge variant={g.required ? "default" : "muted"}>{g.required ? "必須" : "任意"}</Badge>
@@ -126,10 +126,10 @@ function SegmentEntry({ g, money }: { g: PublicMenuSegment; money: (n: number) =
         <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} />
       </button>
       {open && (
-        <ul className="flex flex-col gap-2 px-2.5 pb-2.5">
+        <ul className="mx-2.5 mb-2 flex flex-col divide-y divide-border border-t border-border">
           {g.items.map((x, xi) => (
-            <li key={xi} className={cn("flex items-center gap-2", x.soldOut && "opacity-50")}>
-              {x.imageUrl && <img src={x.imageUrl} alt="" width={40} height={40} loading="lazy" decoding="async" className="size-10 shrink-0 rounded-md border border-border bg-muted object-cover" />}
+            <li key={xi} className={cn("flex items-center gap-2 py-2", x.soldOut && "opacity-50")}>
+              {x.imageUrl && <img src={x.imageUrl} alt="" width={40} height={40} loading="lazy" decoding="async" className="size-10 shrink-0 rounded-md bg-background object-cover" />}
               <span className="min-w-0 flex-1 break-words">
                 {x.name} {x.soldOut && <Badge variant="destructive">売り切れ</Badge>}
               </span>

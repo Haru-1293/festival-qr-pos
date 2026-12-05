@@ -860,6 +860,18 @@ export interface LegalDocumentDto {
   bodyMd: string;
   createdAt: number;
 }
+/** 規約更新のお知らせメール(送信は予約制。夜間は翌朝9時) */
+export interface LegalNoticeDto {
+  id: string;
+  kind: LegalKind;
+  version: number;
+  sendAt: number;
+  status: "PENDING" | "SENDING" | "SENT" | "CANCELLED";
+  sentCount: number;
+  failCount: number;
+  recipients: number;
+  createdAt: number;
+}
 export interface LegalVersionItem {
   version: number;
   createdAt: number;

@@ -1,9 +1,10 @@
 import { FileText, Upload } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { LEGAL_LABEL, type LegalDocumentDto, type LegalKind, type LegalVersionItem } from "@shared/api";
+import { LEGAL_LABEL, type LegalDocumentDto, type LegalKind, type LegalNoticeDto, type LegalVersionItem } from "@shared/api";
 import { MarkdownView } from "@/components/MarkdownView";
 import { ErrorText } from "@/components/Shell";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
@@ -14,6 +15,18 @@ import { formatDateTime } from "@/lib/utils";
 const MarkdownEditor = lazy(() => import("@/components/MarkdownEditor").then((m) => ({ default: m.MarkdownEditor })));
 
 const MAX_CHARS = 100_000;
+const JST_MS = 9 * 3_600_000;
+
+/** お知らせメールを送る時刻。日本時間の21時〜翌9時に公開したときは、朝9時まで待つ(サーバーと同じ規則) */
+function noticeSendAt(now: number): number {
+  const j = new Date(now + JST_MS);
+  const h = j.getUTCHours();
+  if (h >= 21) return Date.UTC(j.getUTCFullYear(), j.getUTCMonth(), j.getUTCDate() + 1, 0, 0, 0);
+  if (h < 9) return Date.UTC(j.getUTCFullYear(), j.getUTCMonth(), j.getUTCDate(), 0, 0, 0);
+  return now;
+}
+
+const NOTICE_STATUS: Record<LegalNoticeDto["status"], string> = { PENDING: "送信待ち", SENDING: "送信中", SENT: "送信済み", CANCELLED: "取りやめ" };
 
 function LegalEditor({ kind }: { kind: LegalKind }) {
   const confirm = useConfirm();
@@ -23,13 +36,16 @@ function LegalEditor({ kind }: { kind: LegalKind }) {
   const [loaded, setLoaded] = useState(false);
   const [preview, setPreview] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const [notices, setNotices] = useState<LegalNoticeDto[]>([]);
+  const [askNotify, setAskNotify] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   const act = useAction();
 
   const load = useCallback(async () => {
-    const r = await api<{ document: LegalDocumentDto | null; versions: LegalVersionItem[] }>(`/admin/system/legal/${kind}`);
+    const r = await api<{ document: LegalDocumentDto | null; versions: LegalVersionItem[]; notices: LegalNoticeDto[] }>(`/admin/system/legal/${kind}`);
     setSaved(r.document);
     setVersions(r.versions);
+    setNotices(r.notices);
     setText(r.document?.bodyMd ?? "");
     setLoaded(true);
   }, [kind]);
@@ -44,13 +60,31 @@ function LegalEditor({ kind }: { kind: LegalKind }) {
 
   const dirty = text !== (saved?.bodyMd ?? "");
 
+  // 公開の確認 → お知らせメールを送るかの確認 → 保存
   const save = () =>
     act.run(async () => {
       if (!(await confirm(`${LEGAL_LABEL[kind]}を新しい版として公開します。これ以降に登録する利用者は、この版に同意することになります。`, { action: "公開する" }))) return;
-      const r = await api<{ document: LegalDocumentDto }>(`/admin/system/legal/${kind}`, { method: "PUT", body: { bodyMd: text } });
-      setNote(`第${r.document.version}版として保存しました`);
+      setAskNotify(true);
+    });
+
+  const publish = (notify: boolean) => {
+    setAskNotify(false);
+    return act.run(async () => {
+      const r = await api<{ document: LegalDocumentDto }>(`/admin/system/legal/${kind}`, { method: "PUT", body: { bodyMd: text, notify } });
+      setNote(`第${r.document.version}版として保存しました${notify ? "。お知らせメールを予約しました" : ""}`);
       await load();
     });
+  };
+
+  const cancelNotice = (id: string) =>
+    act.run(async () => {
+      if (!(await confirm("このお知らせメールの送信を取りやめます。よろしいですか?", { action: "取りやめる", destructive: true }))) return;
+      await api(`/admin/system/legal-notices/${id}/cancel`, { method: "POST" });
+      await load();
+    });
+
+  const sendAt = noticeSendAt(Date.now());
+  const delayed = sendAt > Date.now() + 60_000;
 
   const upload = async (f: File | undefined) => {
     if (!f) return;
@@ -106,6 +140,42 @@ function LegalEditor({ kind }: { kind: LegalKind }) {
       <Button disabled={act.pending || !dirty || text.trim() === ""} onClick={() => void save()}>
         {dirty ? "公開する(新しい版として保存)" : "変更はありません"}
       </Button>
+      {notices.length > 0 && (
+        <div className="rounded-xl border border-border p-3 text-sm">
+          <p className="mb-1 font-semibold">お知らせメール</p>
+          <ul className="flex flex-col gap-1">
+            {notices.map((n) => (
+              <li key={n.id} className="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  第{n.version}版 ・ {NOTICE_STATUS[n.status]}
+                  {n.status === "PENDING" && `(${formatDateTime(n.sendAt)}に送信)`}
+                  {n.status === "SENDING" && `(${n.recipients}人に送信中)`}
+                  {n.status === "SENT" && `(${n.sentCount}人に送信${n.failCount > 0 ? `・${n.failCount}人は失敗` : ""})`}
+                </span>
+                {n.status === "PENDING" && (
+                  <Button variant="outline" size="sm" disabled={act.pending} onClick={() => void cancelNotice(n.id)}>
+                    送信を取りやめる
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <Dialog open={askNotify} onOpenChange={(o) => !o && setAskNotify(false)}>
+        <DialogContent>
+          <DialogTitle>利用者にお知らせしますか?</DialogTitle>
+          <DialogDescription>
+            メールアドレスで登録しているお客様に、{LEGAL_LABEL[kind]}を更新したことをメールでお知らせできます。
+            {delayed ? `夜間(21時〜翌9時)のため、${formatDateTime(sendAt)}に送信します。` : "公開後、すぐに送信します。"}
+          </DialogDescription>
+          <div className="mt-3 flex flex-col gap-2">
+            <Button onClick={() => void publish(true)}>お知らせして公開する</Button>
+            <Button variant="outline" onClick={() => void publish(false)}>お知らせせずに公開する</Button>
+            <Button variant="ghost" onClick={() => setAskNotify(false)}>やめる</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
       {versions.length > 1 && (
         <details className="rounded-xl border border-border p-3 text-sm">
           <summary className="cursor-pointer font-semibold">過去の版</summary>

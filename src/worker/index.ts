@@ -4,7 +4,8 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { secureHeaders } from "hono/secure-headers";
 import { z } from "zod";
-import type { AppEnv } from "./env";
+import type { AppEnv, Bindings } from "./env";
+import { processLegalNotices } from "./lib/legalNotice";
 import { ApiError } from "./lib/errors";
 import { configurePbkdf2 } from "./lib/crypto";
 import { originCheck, sessionLoader } from "./middleware/auth";
@@ -89,4 +90,10 @@ app.onError((err, c) => {
 });
 
 export type AppType = typeof app;
-export default app;
+export default {
+  fetch: app.fetch,
+  // 定期実行(wrangler.jsonc の triggers.crons): 送る時刻になった規約更新のお知らせを送る
+  async scheduled(_event: ScheduledController, env: Bindings, ctx: ExecutionContext) {
+    ctx.waitUntil(processLegalNotices(env).catch((e) => console.error("legal notice failed", e)));
+  },
+};

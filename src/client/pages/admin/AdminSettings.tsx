@@ -14,6 +14,7 @@ import { useAuth } from "@/lib/auth";
 import { useAction } from "@/lib/useAction";
 import { useConfirm } from "@/lib/confirm";
 import { GlobalExpiryCards } from "./GlobalExpiryCards";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 /** 緊急停止: お金が動く入口(レジの読み取り・確定、受付のチャージ・払戻し、顧客のQR発行)を止める */
@@ -34,7 +35,7 @@ function EmergencyCard() {
     });
   };
   return (
-    <Card className={on ? "border-destructive md:col-span-2" : "md:col-span-2"}>
+    <Card className={on ? "border-destructive" : undefined}>
       <CardHeader>
         <CardTitle>緊急停止</CardTitle>
         <CardDescription>
@@ -100,11 +101,16 @@ function ImageCacheCard() {
           }}
         >
           <Input className="w-28" inputMode="numeric" value={value} onChange={(e) => setValue(e.target.value.replace(/\D/g, ""))} aria-label="キャッシュ時間" />
-          <select className="h-10 rounded-lg border border-input bg-card px-2 text-sm" value={unit} onChange={(e) => setUnit(e.target.value as "60" | "3600" | "1")} aria-label="単位">
-            <option value="1">秒</option>
-            <option value="60">分</option>
-            <option value="3600">時間</option>
-          </select>
+          <Select value={unit} onValueChange={(v) => setUnit(v as "60" | "3600" | "1")}>
+            <SelectTrigger className="h-10 w-24" aria-label="単位">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="1">秒</SelectItem>
+              <SelectItem value="60">分</SelectItem>
+              <SelectItem value="3600">時間</SelectItem>
+            </SelectContent>
+          </Select>
           <Button type="submit" disabled={act.pending}>
             保存
           </Button>
@@ -448,14 +454,14 @@ export function AdminSettings() {
   };
 
   return (
-    <div className="grid gap-4 md:grid-cols-2">
+    <div className="flex flex-col gap-4">
       <EmergencyCard />
       <ImageCacheCard />
       <LoginLimitCard />
       <ResetTtlCard />
       <ShopImageSizeCard />
       <ThemeCard />
-      <GlobalExpiryCards />
+      <GlobalExpiryCards part="expiry" />
       <Card>
         <CardHeader>
           <CardTitle>通貨の表示</CardTitle>
@@ -503,7 +509,7 @@ export function AdminSettings() {
         </CardContent>
       </Card>
 
-      <Card className="h-fit">
+      <Card>
         <CardHeader>
           <CardTitle>運用設定</CardTitle>
           <CardDescription>現金の締め方と、QR・決済の有効時間です。</CardDescription>
@@ -556,7 +562,7 @@ export function AdminSettings() {
         </CardContent>
       </Card>
 
-      <Card className="h-fit">
+      <Card>
         <CardHeader>
           <CardTitle>有効期限</CardTitle>
           <CardDescription>
@@ -599,7 +605,7 @@ export function AdminSettings() {
         </CardContent>
       </Card>
 
-      <Card className="h-fit">
+      <Card>
         <CardHeader>
           <CardTitle>学園祭名</CardTitle>
         </CardHeader>
@@ -616,6 +622,14 @@ export function AdminSettings() {
           {saved && <p className="mt-3 text-sm font-medium text-secondary-foreground">{saved}</p>}
         </CardContent>
       </Card>
+      <Accordion type="single" collapsible className="mt-2">
+        <AccordionItem value="danger" className="border-destructive/60">
+          <AccordionTrigger className="text-destructive">危険な操作</AccordionTrigger>
+          <AccordionContent>
+            <GlobalExpiryCards part="danger" />
+          </AccordionContent>
+        </AccordionItem>
+      </Accordion>
     </div>
   );
 }

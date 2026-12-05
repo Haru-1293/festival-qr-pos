@@ -15,7 +15,7 @@ const jstDate = (ms: number) => new Date(ms).toLocaleDateString("ja-JP", { timeZ
 const jstIso = (ms: number) => new Date(ms + 9 * 3600_000).toISOString().slice(0, 10);
 
 /** 全体の有効期限と、期限後の全データ削除(全体管理者だけ) */
-export function GlobalExpiryCards() {
+export function GlobalExpiryCards({ part }: { part: "expiry" | "danger" }) {
   const confirm = useConfirm();
   const { refresh } = useAuth();
   const [info, setInfo] = useState<GlobalExpiryInfo | null>(null);
@@ -74,7 +74,8 @@ export function GlobalExpiryCards() {
   const max = jstIso(Date.now() + 184 * 86400000);
   return (
     <>
-      <Card className="h-fit">
+      {part === "expiry" && (
+      <Card>
         <CardHeader>
           <CardTitle>全体の有効期限</CardTitle>
           <CardDescription>
@@ -106,8 +107,10 @@ export function GlobalExpiryCards() {
           </form>
         </CardContent>
       </Card>
+      )}
 
-      <Card className="h-fit border-destructive/50">
+      {part === "danger" && (
+      <Card className="border-destructive/50">
         <CardHeader>
           <CardTitle className="text-destructive">全データの削除</CardTitle>
           <CardDescription>
@@ -136,6 +139,7 @@ export function GlobalExpiryCards() {
           {resetDone && <p className="text-sm font-medium text-secondary-foreground">{resetDone}</p>}
         </CardContent>
       </Card>
+      )}
     </>
   );
 }

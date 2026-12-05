@@ -6,6 +6,8 @@ import { verifyPassword } from "../lib/crypto";
 import { badRequest, conflict, notFound, unauthorized } from "../lib/errors";
 import { getGlobalExpiry, globalExpiryMs, resetAvailableAt, validateGlobalDate } from "../lib/globalExpiry";
 import { LEGAL_KINDS, LEGAL_MAX_CHARS, loadLegal, type LegalKind } from "../lib/legal";
+import { processLegalNotices, cancelLegalNotice, legalNoticeSendAt, listLegalNotices, scheduleLegalNoticeStmt } from "../lib/legalNotice";
+import { baseUrl } from "./adminMail";
 import { SETTING_KEYS, setSettingStmt } from "../lib/settings";
 import { zv as zValidator } from "../lib/validate";
 import { requireAuth, requireRole } from "../middleware/auth";
@@ -103,7 +105,7 @@ export const systemRoutes = new Hono<AppEnv>()
     const { kind } = c.req.valid("param");
     const doc = await loadLegal(c.env.DB, kind);
     const { results } = await c.env.DB.prepare("SELECT version, created_at, length(body_md) AS chars FROM legal_documents WHERE kind = ? ORDER BY version DESC LIMIT 50").bind(kind).all<{ version: number; created_at: number; chars: number }>();
-    return c.json({ document: doc, versions: results.map((r) => ({ version: r.version, createdAt: r.created_at, chars: r.chars })) });
+    return c.json({ document: doc, versions: results.map((r) => ({ version: r.version, createdAt: r.created_at, chars: r.chars })), notices: await listLegalNotices(c.env.DB, kind) });
   })
   .get("/legal/:kind/:version", zValidator("param", z.object({ kind: z.enum(["TERMS", "PRIVACY"]), version: z.coerce.number().int().min(1) })), async (c) => {
     const { kind, version } = c.req.valid("param");
@@ -112,25 +114,41 @@ export const systemRoutes = new Hono<AppEnv>()
     return c.json({ document: doc });
   })
   // 保存すると新しい版になる(古い版は消さない)。同意済みの利用者がどの版に同意したかは版番号で残る
-  .put("/legal/:kind", zValidator("param", kindSchema), zValidator("json", z.object({ bodyMd: z.string().trim().min(1, "本文を入力してください").max(LEGAL_MAX_CHARS, `本文は${LEGAL_MAX_CHARS}文字以内にしてください`) })), async (c) => {
+  .put("/legal/:kind", zValidator("param", kindSchema), zValidator("json", z.object({ bodyMd: z.string().trim().min(1, "本文を入力してください").max(LEGAL_MAX_CHARS, `本文は${LEGAL_MAX_CHARS}文字以内にしてください`), notify: z.boolean().default(false) })), async (c) => {
     const auth = requireAuth(c);
     const { kind } = c.req.valid("param");
-    const { bodyMd } = c.req.valid("json");
+    const { bodyMd, notify } = c.req.valid("json");
     const db = c.env.DB;
     const now = Date.now();
     const cur = await loadLegal(db, kind);
     if (cur && cur.bodyMd === bodyMd) throw conflict("内容が現在の版と同じです", "NO_CHANGE");
     const next = (cur?.version ?? 0) + 1;
+    // 夜間(日本時間の21時〜翌9時)は、翌朝9時に送る
+    const sendAt = notify ? legalNoticeSendAt(now) : null;
     try {
       await db.batch([
         db.prepare("INSERT INTO legal_documents (kind, version, body_md, created_at, created_by) VALUES (?, ?, ?, ?, ?)").bind(kind, next, bodyMd, now, auth.userId),
-        auditStmt(db, { actor: auth, action: "legal.update", targetType: "legal", targetId: kind, before: { version: cur?.version ?? null }, after: { version: next, chars: bodyMd.length } }),
+        auditStmt(db, { actor: auth, action: "legal.update", targetType: "legal", targetId: kind, before: { version: cur?.version ?? null }, after: { version: next, chars: bodyMd.length, notify, sendAt } }),
+        ...(notify ? [scheduleLegalNoticeStmt(db, kind, next, sendAt as number, now, auth.userId, await baseUrl(db, c.req.url))] : []),
       ]);
     } catch (e) {
       if (e instanceof Error && e.message.includes("UNIQUE")) throw conflict("ほかの操作と重なりました。もう一度お試しください", "CONFLICT");
       throw e;
     }
-    return c.json({ document: await loadLegal(db, kind) });
+    return c.json({ document: await loadLegal(db, kind), notices: await listLegalNotices(db, kind) });
+  })
+  // 送る時刻を過ぎている通知を、いま送る(通常は定期実行が送る。定期実行が動いていない環境や、確認のための手動実行)
+  .post("/legal-notices/run", async (c) => {
+    requireAuth(c);
+    return c.json(await processLegalNotices(c.env));
+  })
+  // 送信前の通知を取りやめる
+  .post("/legal-notices/:id/cancel", zValidator("param", z.object({ id: z.string().min(1).max(64) })), async (c) => {
+    const auth = requireAuth(c);
+    const { id } = c.req.valid("param");
+    if (!(await cancelLegalNotice(c.env.DB, id))) throw conflict("すでに送信が始まっているか、取りやめ済みです", "NOT_PENDING");
+    await c.env.DB.batch([auditStmt(c.env.DB, { actor: auth, action: "legal.notice_cancel", targetType: "legal_notice", targetId: id })]);
+    return c.json({ ok: true });
   });
 
 export { LEGAL_KINDS };

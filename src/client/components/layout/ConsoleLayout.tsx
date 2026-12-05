@@ -197,7 +197,10 @@ export function ConsoleLayout({ nav, brand }: { nav: NavItem[]; brand: string })
   );
 }
 
-/** 管理ページの本文の幅。フォームや一覧は読みやすい幅に、レジ・グラフは画面いっぱいに使う */
+/**
+ * 管理ページの本文の幅。ページごとに余白がばらつかないよう、通常のページ(md・lg)は同じ幅(max-w-5xl)にそろえる。
+ * レジ・グラフなど画面いっぱいに使いたいページだけ full。
+ */
 export function Page({ width = "md", children }: { width?: "md" | "lg" | "full"; children: React.ReactNode }) {
-  return <div className={cn("mx-auto w-full", width === "md" && "max-w-3xl", width === "lg" && "max-w-5xl")}>{children}</div>;
+  return <div className={cn("mx-auto w-full", width !== "full" && "max-w-5xl")}>{children}</div>;
 }

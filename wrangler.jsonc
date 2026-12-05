@@ -4,6 +4,8 @@
   "main": "src/worker/index.ts",
   "compatibility_date": "2026-11-01",
   "observability": { "enabled": true },
+  // 5分ごとに、送る時刻になった規約更新のお知らせメールを送る
+  "triggers": { "crons": ["*/5 * * * *"] },
   // クライアント(React)は Vite のビルド結果が静的アセットとして配信される。
   // /api/* だけ Worker を先に実行し、それ以外は SPA として index.html へフォールバックする。
   "assets": {

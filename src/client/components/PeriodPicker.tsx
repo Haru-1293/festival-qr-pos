@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
-import { Input } from "@/components/ui/input";
+import { TimeSelect } from "@/components/ui/time-select";
 
 export interface Period {
   from?: number;
@@ -48,7 +48,7 @@ export function PeriodPicker({ onChange, withTime }: { onChange: (p: Period) => 
       {withTime && (
         <div className="flex flex-col gap-1 text-xs text-muted-foreground">
           開始時刻
-          <Input type="time" value={ft} onChange={(e) => apply(from, to, e.target.value, tt)} className="h-10 w-28" aria-label="開始時刻" />
+          <TimeSelect value={ft} onChange={(v) => apply(from, to, v, tt)} label="開始時刻" />
         </div>
       )}
       <div className="flex flex-col gap-1 text-xs text-muted-foreground">
@@ -58,7 +58,7 @@ export function PeriodPicker({ onChange, withTime }: { onChange: (p: Period) => 
       {withTime && (
         <div className="flex flex-col gap-1 text-xs text-muted-foreground">
           終了時刻
-          <Input type="time" value={tt} onChange={(e) => apply(from, to, ft, e.target.value)} className="h-10 w-28" aria-label="終了時刻" />
+          <TimeSelect value={tt} onChange={(v) => apply(from, to, ft, v)} label="終了時刻" />
         </div>
       )}
       <Button type="button" variant="outline" size="sm" onClick={() => apply(todayJst(), todayJst(), "", "")}>

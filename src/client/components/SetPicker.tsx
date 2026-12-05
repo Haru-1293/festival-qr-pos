@@ -1,4 +1,4 @@
-import { Check, Minus, Plus, X } from "lucide-react";
+import { Minus, Plus, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { SetDto } from "@shared/api";
 import { PriceDelta } from "@/components/PriceDelta";
@@ -76,14 +76,14 @@ export function SetPicker({ set, onAdd, onClose, reserved = {} }: Props) {
             <X />
           </Button>
         </div>
-        <div className="flex flex-col gap-4 overflow-y-auto px-4 py-3">
-          {set.segments.map((g) => {
+        <div className="flex flex-col overflow-y-auto px-4 py-3">
+          {set.segments.map((g, gi) => {
             const arr = picks[g.id] ?? [];
             return (
-              <section key={g.id} aria-label={g.name} className="rounded-2xl border-2 border-input bg-card p-3 shadow-sm">
-                <p className="mb-2 border-b-2 border-border pb-2 text-base font-extrabold">
+              <section key={g.id} aria-label={g.name} className={cn(gi > 0 && "mt-3 border-t border-border pt-3")}>
+                <p className="mb-1.5 text-sm font-bold">
                   {g.name}
-                  <span className="ml-2 text-xs font-semibold text-muted-foreground">
+                  <span className="ml-2 text-xs font-medium text-muted-foreground">
                     {g.required ? "必須" : "任意"}・{g.pickCount}つ選ぶ{g.pickCount > 1 ? `(${arr.length}/${g.pickCount})` : ""}
                   </span>
                 </p>
@@ -103,13 +103,13 @@ export function SetPicker({ set, onAdd, onClose, reserved = {} }: Props) {
                         onClick={() => toggle(g.id, i.productId, g.pickCount, g.allowDuplicate)}
                         className={cn(
                           "flex min-h-14 flex-col items-start justify-center rounded-xl border-2 px-3 py-2 text-left text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50",
-                          n > 0 ? "border-primary bg-secondary ring-2 ring-primary" : "border-input bg-card hover:bg-accent",
+                          n > 0 ? "border-primary bg-secondary" : "border-border bg-card",
                         )}
                       >
                         {i.imageUrl && <img src={i.imageUrl} alt="" width={40} height={40} loading="lazy" className="mb-1 size-10 rounded-md bg-muted object-cover" />}
                         <span className="flex w-full items-center justify-between gap-1">
                           <span className="line-clamp-2">{i.name}</span>
-                          {n > 0 && (g.pickCount > 1 ? <span className="rounded-full bg-primary px-1.5 text-xs text-primary-foreground">×{n}</span> : <Check className="size-5 shrink-0 text-primary" aria-label="選択中" />)}
+                          {n > 0 && g.pickCount > 1 && <span className="rounded-full bg-primary px-1.5 text-xs text-primary-foreground">×{n}</span>}
                         </span>
                         {out ? <span className="text-xs font-semibold text-muted-foreground">売り切れ</span> : i.surcharge !== 0 ? <PriceDelta amount={i.surcharge} money={money} className="mt-0.5" /> : i.blank ? null : <span className="text-xs font-medium text-muted-foreground">追加料金なし</span>}
                         {!out && left !== null && (
