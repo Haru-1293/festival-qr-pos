@@ -17,9 +17,17 @@ import { historyStmt } from "../lib/shopname";
 import { DEFAULT_IMAGE_CACHE_SECONDS, MAX_IMAGE_CACHE_SECONDS, MAX_LOGIN_LIMIT_ATTEMPTS, MAX_LOGIN_LIMIT_WINDOW, MAX_RESET_TTL_MINUTES, SETTING_KEYS, getShopImageSize, getCartOrderEnabled, getTheme, getResetTtlMinutes, getLoginLimit, getCurrency, getImageCacheSeconds, getOperations, resetImageCacheMemo, setSettingStmt } from "../lib/settings";
 import { readLoginQr, buildReceptionQrIssue, createStaffUser, getUserBasic, isUniqueViolation, listUsers } from "../lib/users";
 import { nicknameSchema, passwordSchema, staffLoginIdSchema } from "../lib/validation";
+import { BULK_EXECUTE_MAX, BULK_KINDS, BULK_VALIDATE_MAX, bulkRowSchema, createBulkUser, validateBulk } from "../lib/bulkUsers";
 import { requireAuth, requireRole } from "../middleware/auth";
 
 const idSchema = z.string().length(26);
+
+/** 一括登録の店舗の確認(店員・店舗責任者は店舗が必要。それ以外は不要) */
+async function assertBulkShop(db: D1Database, kind: (typeof BULK_KINDS)[number], shopId: string | undefined) {
+  if (kind !== "CLERK" && kind !== "SHOP_MANAGER") return;
+  if (!shopId) throw badRequest("店舗を選んでください", "SHOP_REQUIRED");
+  if (!(await db.prepare("SELECT id FROM shops WHERE id = ?").bind(shopId).first())) throw notFound("店舗が見つかりません");
+}
 /** 店舗コード(お客様向けURL /shop/店舗コード)。小文字の英数字とハイフン、2〜20文字 */
 const shopCodeSchema = z
   .string()
@@ -288,6 +296,32 @@ export const adminRoutes = new Hono<AppEnv>()
         nickname: b.nickname,
       });
       return c.json({ id }, 201);
+    },
+  )
+  // ---------- CSVでの一括登録(アカウント種別は画面で選ぶ。店員・店舗責任者は店舗も選ぶ) ----------
+  // 事前チェック: 登録はせず、行ごとの問題(形式・ファイル内の重複・登録済み)を返す
+  .post(
+    "/users/bulk/validate",
+    zValidator("json", z.object({ kind: z.enum(BULK_KINDS), shopId: idSchema.optional(), rows: z.array(bulkRowSchema).min(1, "行がありません").max(BULK_VALIDATE_MAX, `一度に登録できるのは${BULK_VALIDATE_MAX}行までです`) })),
+    async (c) => {
+      const { kind, shopId, rows } = c.req.valid("json");
+      await assertBulkShop(c.env.DB, kind, shopId);
+      c.header("Cache-Control", "no-store");
+      return c.json({ results: await validateBulk(c.env.DB, kind, rows) });
+    },
+  )
+  // 登録: 行ごとに独立して登録する(失敗した行があっても、ほかの行は登録される)。画面から少しずつ呼ぶ
+  .post(
+    "/users/bulk",
+    zValidator("json", z.object({ kind: z.enum(BULK_KINDS), shopId: idSchema.optional(), rows: z.array(bulkRowSchema).min(1).max(BULK_EXECUTE_MAX, `一度に登録できるのは${BULK_EXECUTE_MAX}行までです`) })),
+    async (c) => {
+      const auth = requireAuth(c);
+      const { kind, shopId, rows } = c.req.valid("json");
+      await assertBulkShop(c.env.DB, kind, shopId);
+      const results = [];
+      for (const r of rows) results.push(await createBulkUser(c.env.DB, auth, kind, shopId ?? null, r));
+      c.header("Cache-Control", "no-store");
+      return c.json({ results });
     },
   )
   // 受付担当者の登録。恒久ログインQRを発行する(生トークンはこのレスポンスだけ)

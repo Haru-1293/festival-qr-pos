@@ -12,6 +12,7 @@ import { api, errorMessage } from "@/lib/api";
 import { useAction } from "@/lib/useAction";
 import { formatDateTime } from "@/lib/utils";
 import { useConfirm, useNotify, usePrompt } from "@/lib/confirm";
+import { BulkUserImport } from "./BulkUserImport";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 const FILTERS: { id: Role | "ALL"; label: string }[] = [
@@ -257,6 +258,8 @@ export function AdminUsers() {
           </CardContent>
         </Card>
       </div>
+
+      <BulkUserImport shops={shops} />
 
       <Card>
         <CardHeader>
