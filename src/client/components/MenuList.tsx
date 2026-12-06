@@ -35,32 +35,43 @@ function Thumb({ url, size, className }: { url: string | null; size: number; cla
 
 /** アレルゲンの絞り込み(選んだものを含まない商品だけを出す) */
 function AllergenFilter({ value, onChange }: { value: AllergenKey[]; onChange: (v: AllergenKey[]) => void }) {
+  const others = ALLERGENS.filter((a) => !a.required);
+  // 義務の7品目はいつも出し、そのほかは「もっと見る」で開く(選んでいるものがあれば最初から開く)
+  const [more, setMore] = useState(false);
+  const showMore = more || others.some((a) => value.includes(a.key));
+  const btn = (a: (typeof ALLERGENS)[number]) => {
+    const on = value.includes(a.key);
+    return (
+      <button
+        key={a.key}
+        type="button"
+        aria-pressed={on}
+        onClick={() => onChange(on ? value.filter((x) => x !== a.key) : [...value, a.key])}
+        className={cn("inline-flex h-9 items-center gap-1 rounded-full border-2 pl-0.5 pr-2.5 text-sm font-semibold", on ? "border-primary bg-secondary" : "border-border bg-card")}
+      >
+        <AllergenIcon k={a.key} size={26} />
+        {a.label}
+        {on && <Check className="size-4 text-primary" aria-hidden />}
+      </button>
+    );
+  };
   return (
     <div className="rounded-xl bg-muted/60 p-2.5">
       <p className="mb-1.5 text-xs font-bold">アレルギーで絞り込み<span className="ml-1.5 font-medium text-muted-foreground">選んだものを使っていないメニューだけを表示します</span></p>
-      <div className="flex flex-wrap gap-1.5">
-        {ALLERGENS.map((a) => {
-          const on = value.includes(a.key);
-          return (
-            <button
-              key={a.key}
-              type="button"
-              aria-pressed={on}
-              onClick={() => onChange(on ? value.filter((x) => x !== a.key) : [...value, a.key])}
-              className={cn("inline-flex h-9 items-center gap-1 rounded-full border-2 pl-0.5 pr-2.5 text-sm font-semibold", on ? "border-primary bg-secondary" : "border-border bg-card")}
-            >
-              <AllergenIcon k={a.key} size={26} />
-              {a.label}
-              {on && <Check className="size-4 text-primary" aria-hidden />}
-            </button>
-          );
-        })}
+      <div className="flex flex-wrap gap-1.5">{ALLERGENS.filter((a) => a.required).map(btn)}</div>
+      {showMore && <div className="mt-2 flex flex-wrap gap-1.5 border-t border-border pt-2">{others.map(btn)}</div>}
+      <div className="mt-1.5 flex gap-3 text-xs text-muted-foreground">
+        {!showMore && (
+          <button type="button" className="underline" onClick={() => setMore(true)}>
+            そのほかの食材も見る
+          </button>
+        )}
+        {value.length > 0 && (
+          <button type="button" className="underline" onClick={() => onChange([])}>
+            絞り込みを解除
+          </button>
+        )}
       </div>
-      {value.length > 0 && (
-        <button type="button" className="mt-1.5 text-xs text-muted-foreground underline" onClick={() => onChange([])}>
-          絞り込みを解除
-        </button>
-      )}
     </div>
   );
 }
@@ -159,7 +170,7 @@ function ItemDialog({ item, money, avoid, onClose }: { item: PublicMenuItem | nu
                   {item.description && <p className="whitespace-pre-wrap break-words text-sm">{item.description}</p>}
                   {item.kind === "PRODUCT" && (
                     <section>
-                      <p className="mb-1 text-xs font-bold text-muted-foreground">アレルギー(特定原材料7品目)</p>
+                      <p className="mb-1 text-xs font-bold text-muted-foreground">アレルギー</p>
                       <AllergenList keys={item.allergens} />
                     </section>
                   )}
@@ -216,7 +227,7 @@ function ItemDialog({ item, money, avoid, onClose }: { item: PublicMenuItem | nu
                   {tile.description && <p className="whitespace-pre-wrap break-words text-sm">{tile.description}</p>}
                   {!tile.blank && (
                     <section>
-                      <p className="mb-1 text-xs font-bold text-muted-foreground">アレルギー(特定原材料7品目)</p>
+                      <p className="mb-1 text-xs font-bold text-muted-foreground">アレルギー</p>
                       <AllergenList keys={tile.allergens} />
                     </section>
                   )}

@@ -306,7 +306,7 @@ export function ProductManager({ shopId }: { shopId: string }) {
                   </Select>
                 </Field>
               )}
-              <Field label="アレルゲン(特定原材料7品目)" hint="使っているものを選びます。メニューにロゴで表示され、お客様がアレルゲンを避けた絞り込みにも使われます">
+              <Field label="アレルゲン" hint="使っているものを選びます。メニューにロゴで表示され、お客様がアレルゲンを避けた絞り込みにも使われます">
                 <AllergenPicker value={draft.allergens} onChange={(allergens) => setDraft({ ...draft, allergens })} />
               </Field>
               {tags.filter((t) => t.active).length > 0 && (
