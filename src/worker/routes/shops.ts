@@ -9,8 +9,9 @@ import type { ReceptionQrIssued, ShopNameHistoryItem, ShopOptions } from "@share
 import { renameStmts } from "../lib/shopname";
 import { hashPassword } from "../lib/crypto";
 import { badRequest, conflict, notFound } from "../lib/errors";
-import { readLoginQr, buildLoginQrIssue, createStaffUser, getUserBasic, isUniqueViolation, listUsers } from "../lib/users";
+import { readLoginQr, buildLoginQrIssue, collectLoginQrs, createStaffUser, getUserBasic, isUniqueViolation, listUsers } from "../lib/users";
 import { nicknameSchema, passwordSchema, staffLoginIdSchema } from "../lib/validation";
+import { BULK_EXECUTE_MAX, BULK_VALIDATE_MAX, TEMPLATE_MAX_CHARS, bulkRowSchema, createBulkUser, loadShops, resolveTemplate, saveTemplate, validateBulk } from "../lib/bulkUsers";
 import { assertShopAccess, requireAuth, requireRole } from "../middleware/auth";
 
 const shopParam = zValidator("param", z.object({ shopId: z.string().length(26) }));
@@ -131,6 +132,70 @@ export const shopRoutes = new Hono<AppEnv>()
       return c.json({ id }, 201);
     },
   )
+  // ---------- 自店舗のスタッフのCSV一括登録(店舗は自店舗に固定。CSVの店舗列は使わない) ----------
+  .post(
+    "/:shopId/staff/bulk/validate",
+    shopParam,
+    zValidator("json", z.object({ kind: z.enum(["CLERK", "SHOP_MANAGER"]).default("CLERK"), rows: z.array(bulkRowSchema).min(1, "行がありません").max(BULK_VALIDATE_MAX, `一度に登録できるのは${BULK_VALIDATE_MAX}行までです`) })),
+    async (c) => {
+      const { shopId } = c.req.valid("param");
+      assertShopAccess(requireAuth(c), shopId);
+      const { kind, rows } = c.req.valid("json");
+      c.header("Cache-Control", "no-store");
+      return c.json({ results: await validateBulk(c.env.DB, kind, rows, { forcedShopId: shopId }) });
+    },
+  )
+  .post(
+    "/:shopId/staff/bulk",
+    shopParam,
+    zValidator("json", z.object({ kind: z.enum(["CLERK", "SHOP_MANAGER"]).default("CLERK"), rows: z.array(bulkRowSchema).min(1).max(BULK_EXECUTE_MAX, `一度に登録できるのは${BULK_EXECUTE_MAX}行までです`) })),
+    async (c) => {
+      const auth = requireAuth(c);
+      const { shopId } = c.req.valid("param");
+      assertShopAccess(auth, shopId);
+      const { kind, rows } = c.req.valid("json");
+      const shops = await loadShops(c.env.DB);
+      const results = [];
+      for (const r of rows) results.push(await createBulkUser(c.env.DB, auth, kind, shops, { forcedShopId: shopId }, r));
+      c.header("Cache-Control", "no-store");
+      return c.json({ results });
+    },
+  )
+  // この店舗のCSVテンプレート(店舗の設定 → 全体共通 → 標準の順に使う)
+  .get("/:shopId/staff/bulk-template", shopParam, zValidator("query", z.object({ kind: z.enum(["CLERK", "SHOP_MANAGER"]).default("CLERK") })), async (c) => {
+    const { shopId } = c.req.valid("param");
+    assertShopAccess(requireAuth(c), shopId);
+    return c.json({ template: await resolveTemplate(c.env.DB, c.req.valid("query").kind, shopId) });
+  })
+  .put(
+    "/:shopId/staff/bulk-template",
+    shopParam,
+    zValidator("json", z.object({ kind: z.enum(["CLERK", "SHOP_MANAGER"]).default("CLERK"), body: z.string().min(1, "テンプレートが空です").max(TEMPLATE_MAX_CHARS, `テンプレートは${TEMPLATE_MAX_CHARS}文字までです`) })),
+    async (c) => {
+      const auth = requireAuth(c);
+      const { shopId } = c.req.valid("param");
+      assertShopAccess(auth, shopId);
+      const { kind, body } = c.req.valid("json");
+      await saveTemplate(c.env.DB, auth, kind, shopId, body);
+      return c.json({ ok: true });
+    },
+  )
+  .delete("/:shopId/staff/bulk-template", shopParam, zValidator("query", z.object({ kind: z.enum(["CLERK", "SHOP_MANAGER"]).default("CLERK") })), async (c) => {
+    const auth = requireAuth(c);
+    const { shopId } = c.req.valid("param");
+    assertShopAccess(auth, shopId);
+    await saveTemplate(c.env.DB, auth, c.req.valid("query").kind, shopId, null);
+    return c.json({ ok: true });
+  })
+  // 自店舗の店員のログインQRをまとめて印刷するためのデータ(QRがない人には新しく発行する)
+  .post("/:shopId/staff/login-qrs", shopParam, zValidator("json", z.object({ ids: z.array(z.string().length(26)).min(1).max(100) })), async (c) => {
+    const auth = requireAuth(c);
+    const { shopId } = c.req.valid("param");
+    assertShopAccess(auth, shopId);
+    const r = await collectLoginQrs(c.env.DB, auth, vaultSecret(c.env), c.req.valid("json").ids, (u) => u.role === "CLERK" && u.shop_id === shopId);
+    c.header("Cache-Control", "no-store");
+    return c.json(r);
+  })
   // 店員のパスワード再設定(忘れた場合に店舗責任者が行う)。対象は自店舗の店員だけ
   .post(
     "/:shopId/staff/:userId/reset-password",

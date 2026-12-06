@@ -49,7 +49,25 @@ export const RECEPTION_QR_PREFIX = "FES1:R:";
 export const CLERK_QR_PREFIX = "FES1:C:";
 
 /** ログインQRを使える役割(受付担当者・店員)。トークンの先頭で役割を区別する */
-export const LOGIN_QR_PREFIX = { RECEPTION: RECEPTION_QR_PREFIX, CLERK: CLERK_QR_PREFIX } as const;
+export const SHOP_MANAGER_QR_PREFIX = "FES1:M:";
+export const ADMIN_QR_PREFIX = "FES1:A:";
+export const LOGIN_QR_PREFIX = {
+  RECEPTION: RECEPTION_QR_PREFIX,
+  CLERK: CLERK_QR_PREFIX,
+  SHOP_MANAGER: SHOP_MANAGER_QR_PREFIX,
+  ADMIN: ADMIN_QR_PREFIX,
+} as const;
+export type LoginQrRole = keyof typeof LOGIN_QR_PREFIX;
+export function isLoginQrRole(r: string): r is LoginQrRole {
+  return r in LOGIN_QR_PREFIX;
+}
+/** トークンの先頭から役割を調べる(形式が正しくなければ null) */
+export function roleOfLoginQr(token: string): LoginQrRole | null {
+  const m = /^FES1:([RCMA]):[A-Za-z0-9_-]{32}$/.exec(token);
+  if (!m) return null;
+  return ({ R: "RECEPTION", C: "CLERK", M: "SHOP_MANAGER", A: "ADMIN" } as const)[m[1] as "R" | "C" | "M" | "A"];
+}
+const ISSUE_ACTION: Record<LoginQrRole, string> = { RECEPTION: "reception_qr.issue", CLERK: "clerk_qr.issue", SHOP_MANAGER: "login_qr.issue", ADMIN: "login_qr.issue" };
 
 /**
  * 受付担当者・店員のログインQRを(再)発行する SQL 文と生トークン。
@@ -61,9 +79,11 @@ export async function buildLoginQrIssue(
   db: D1Database,
   actor: AuthContext,
   userId: string,
-  role: keyof typeof LOGIN_QR_PREFIX,
+  role: LoginQrRole,
   reason: string | null,
   secret: string | null = null,
+  /** 自分のQRを作るときは、いまのセッションだけ残す(ほかの端末はログアウトされる) */
+  keepSessionHash: string | null = null,
 ): Promise<{ token: string; stmts: D1PreparedStatement[] }> {
   const token = `${LOGIN_QR_PREFIX[role]}${randomToken(24)}`;
   const hash = await sha256Hex(token);
@@ -84,10 +104,12 @@ export async function buildLoginQrIssue(
       db
         .prepare("INSERT INTO reception_login_qrs (token_hash, user_id, issued_at, issued_by, token_enc) VALUES (?, ?, ?, ?, ?)")
         .bind(hash, userId, now, actor.userId, sealed),
-      db.prepare("DELETE FROM sessions WHERE user_id = ?").bind(userId),
+      keepSessionHash
+        ? db.prepare("DELETE FROM sessions WHERE user_id = ? AND id_hash <> ?").bind(userId, keepSessionHash)
+        : db.prepare("DELETE FROM sessions WHERE user_id = ?").bind(userId),
       auditStmt(db, {
         actor,
-        action: role === "CLERK" ? "clerk_qr.issue" : "reception_qr.issue",
+        action: ISSUE_ACTION[role],
         targetType: "user",
         targetId: userId,
         reason: reason ?? undefined,
@@ -182,4 +204,52 @@ export async function readLoginQr(db: D1Database, secret: string | null, userId:
     .first<{ token_enc: string | null; issued_at: number }>();
   const token = await openText(secret, r?.token_enc ?? null);
   return r && token ? { token, issuedAt: r.issued_at } : null;
+}
+
+export interface LoginQrItem {
+  userId: string;
+  token: string;
+  nickname: string;
+  loginId: string | null;
+  role: Role;
+  shopName: string | null;
+}
+
+/**
+ * まとめて印刷するためのログインQRを集める。QRがまだない(または再表示できない)人には、新しく発行する。
+ * 新しく発行した人は、ログイン中の端末がログアウトされる。閲覧と発行は監査ログに残る。
+ */
+export async function collectLoginQrs(
+  db: D1Database,
+  actor: AuthContext,
+  secret: string | null,
+  ids: string[],
+  allowed: (u: { role: Role; shop_id: string | null }) => boolean,
+): Promise<{ items: LoginQrItem[]; issued: number; skipped: number }> {
+  const items: LoginQrItem[] = [];
+  let issued = 0;
+  let skipped = 0;
+  const stmts: D1PreparedStatement[] = [];
+  for (const id of [...new Set(ids)]) {
+    const u = await db
+      .prepare("SELECT u.id, u.role, u.login_id, u.nickname, u.shop_id, u.status, s.display_name AS shop_name FROM users u LEFT JOIN shops s ON s.id = u.shop_id WHERE u.id = ? AND u.status = 'ACTIVE'")
+      .bind(id)
+      .first<{ id: string; role: Role; login_id: string | null; nickname: string; shop_id: string | null; shop_name: string | null }>();
+    if (!u || !isLoginQrRole(u.role) || !allowed(u)) {
+      skipped++;
+      continue;
+    }
+    let token = (await readLoginQr(db, secret, id))?.token ?? null;
+    if (!token) {
+      const q = await buildLoginQrIssue(db, actor, id, u.role, "一括印刷のため発行", secret);
+      stmts.push(...q.stmts);
+      token = q.token;
+      issued++;
+    } else {
+      stmts.push(auditStmt(db, { actor, action: "login_qr.view", targetType: "user", targetId: id }));
+    }
+    items.push({ userId: id, token, nickname: u.nickname, loginId: u.login_id, role: u.role, shopName: u.shop_name });
+  }
+  for (let i = 0; i < stmts.length; i += 90) await db.batch(stmts.slice(i, i + 90));
+  return { items, issued, skipped };
 }

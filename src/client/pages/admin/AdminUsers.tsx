@@ -12,6 +12,7 @@ import { api, errorMessage } from "@/lib/api";
 import { useAction } from "@/lib/useAction";
 import { formatDateTime } from "@/lib/utils";
 import { useConfirm, useNotify, usePrompt } from "@/lib/confirm";
+import { LoginQrBulkPrint } from "@/components/LoginQrBulkPrint";
 import { BulkUserImport } from "./BulkUserImport";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
@@ -259,7 +260,9 @@ export function AdminUsers() {
         </Card>
       </div>
 
-      <BulkUserImport shops={shops} />
+      <BulkUserImport scope={{ kind: "ADMIN", shops }} />
+
+      <LoginQrBulkPrint scope={{ kind: "ADMIN" }} />
 
       <Card>
         <CardHeader>

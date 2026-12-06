@@ -15,19 +15,13 @@ import { newId } from "../lib/ids";
 import { listPlaces } from "../lib/places";
 import { historyStmt } from "../lib/shopname";
 import { DEFAULT_IMAGE_CACHE_SECONDS, MAX_IMAGE_CACHE_SECONDS, MAX_LOGIN_LIMIT_ATTEMPTS, MAX_LOGIN_LIMIT_WINDOW, MAX_RESET_TTL_MINUTES, SETTING_KEYS, getShopImageSize, getCartOrderEnabled, getTheme, getResetTtlMinutes, getLoginLimit, getCurrency, getImageCacheSeconds, getOperations, resetImageCacheMemo, setSettingStmt } from "../lib/settings";
-import { readLoginQr, buildReceptionQrIssue, createStaffUser, getUserBasic, isUniqueViolation, listUsers } from "../lib/users";
+import { collectLoginQrs, readLoginQr, buildReceptionQrIssue, createStaffUser, getUserBasic, isUniqueViolation, listUsers } from "../lib/users";
 import { nicknameSchema, passwordSchema, staffLoginIdSchema } from "../lib/validation";
-import { BULK_EXECUTE_MAX, BULK_KINDS, BULK_VALIDATE_MAX, bulkRowSchema, createBulkUser, validateBulk } from "../lib/bulkUsers";
+import { BULK_EXECUTE_MAX, BULK_KINDS, BULK_VALIDATE_MAX, TEMPLATE_MAX_CHARS, bulkRowSchema, createBulkUser, loadShops, resolveTemplate, saveTemplate, validateBulk } from "../lib/bulkUsers";
 import { requireAuth, requireRole } from "../middleware/auth";
 
 const idSchema = z.string().length(26);
 
-/** 一括登録の店舗の確認(店員・店舗責任者は店舗が必要。それ以外は不要) */
-async function assertBulkShop(db: D1Database, kind: (typeof BULK_KINDS)[number], shopId: string | undefined) {
-  if (kind !== "CLERK" && kind !== "SHOP_MANAGER") return;
-  if (!shopId) throw badRequest("店舗を選んでください", "SHOP_REQUIRED");
-  if (!(await db.prepare("SELECT id FROM shops WHERE id = ?").bind(shopId).first())) throw notFound("店舗が見つかりません");
-}
 /** 店舗コード(お客様向けURL /shop/店舗コード)。小文字の英数字とハイフン、2〜20文字 */
 const shopCodeSchema = z
   .string()
@@ -298,16 +292,15 @@ export const adminRoutes = new Hono<AppEnv>()
       return c.json({ id }, 201);
     },
   )
-  // ---------- CSVでの一括登録(アカウント種別は画面で選ぶ。店員・店舗責任者は店舗も選ぶ) ----------
-  // 事前チェック: 登録はせず、行ごとの問題(形式・ファイル内の重複・登録済み)を返す
+  // ---------- CSVでの一括登録(アカウント種別は画面で選ぶ。店員・店舗責任者の店舗は、画面で選ぶかCSVの4列目で指定する) ----------
+  // 事前チェック: 登録はせず、行ごとの問題(形式・ファイル内の重複・登録済み・店舗)を返す
   .post(
     "/users/bulk/validate",
     zValidator("json", z.object({ kind: z.enum(BULK_KINDS), shopId: idSchema.optional(), rows: z.array(bulkRowSchema).min(1, "行がありません").max(BULK_VALIDATE_MAX, `一度に登録できるのは${BULK_VALIDATE_MAX}行までです`) })),
     async (c) => {
       const { kind, shopId, rows } = c.req.valid("json");
-      await assertBulkShop(c.env.DB, kind, shopId);
       c.header("Cache-Control", "no-store");
-      return c.json({ results: await validateBulk(c.env.DB, kind, rows) });
+      return c.json({ results: await validateBulk(c.env.DB, kind, rows, { defaultShopId: shopId }) });
     },
   )
   // 登録: 行ごとに独立して登録する(失敗した行があっても、ほかの行は登録される)。画面から少しずつ呼ぶ
@@ -317,13 +310,40 @@ export const adminRoutes = new Hono<AppEnv>()
     async (c) => {
       const auth = requireAuth(c);
       const { kind, shopId, rows } = c.req.valid("json");
-      await assertBulkShop(c.env.DB, kind, shopId);
+      const shops = await loadShops(c.env.DB);
       const results = [];
-      for (const r of rows) results.push(await createBulkUser(c.env.DB, auth, kind, shopId ?? null, r));
+      for (const r of rows) results.push(await createBulkUser(c.env.DB, auth, kind, shops, { defaultShopId: shopId }, r));
       c.header("Cache-Control", "no-store");
       return c.json({ results });
     },
   )
+  // CSVのテンプレート(全体共通、または店舗ごと)。店舗ごとの設定がなければ全体共通、それもなければ標準
+  .get("/bulk-templates", zValidator("query", z.object({ kind: z.enum(BULK_KINDS), shopId: idSchema.optional() })), async (c) => {
+    const { kind, shopId } = c.req.valid("query");
+    return c.json({ template: await resolveTemplate(c.env.DB, kind, shopId ?? null) });
+  })
+  .put(
+    "/bulk-templates",
+    zValidator("json", z.object({ kind: z.enum(BULK_KINDS), shopId: idSchema.nullable().default(null), body: z.string().min(1, "テンプレートが空です").max(TEMPLATE_MAX_CHARS, `テンプレートは${TEMPLATE_MAX_CHARS}文字までです`) })),
+    async (c) => {
+      const { kind, shopId, body } = c.req.valid("json");
+      await saveTemplate(c.env.DB, requireAuth(c), kind, shopId, body);
+      return c.json({ ok: true });
+    },
+  )
+  // 設定を消して、ひとつ上の設定(店舗→全体共通→標準)に戻す
+  .delete("/bulk-templates", zValidator("query", z.object({ kind: z.enum(BULK_KINDS), shopId: idSchema.optional() })), async (c) => {
+    const { kind, shopId } = c.req.valid("query");
+    await saveTemplate(c.env.DB, requireAuth(c), kind, shopId ?? null, null);
+    return c.json({ ok: true });
+  })
+  // ログインQRのまとめて印刷用データ(全体管理者より下の担当者: 店舗責任者・店員・受付)。QRがない人には新しく発行する
+  .post("/users/login-qrs", zValidator("json", z.object({ ids: z.array(idSchema).min(1).max(100) })), async (c) => {
+    const auth = requireAuth(c);
+    const r = await collectLoginQrs(c.env.DB, auth, vaultSecret(c.env), c.req.valid("json").ids, (u) => u.role !== "ADMIN");
+    c.header("Cache-Control", "no-store");
+    return c.json(r);
+  })
   // 受付担当者の登録。恒久ログインQRを発行する(生トークンはこのレスポンスだけ)
   .post("/users/reception", zValidator("json", z.object({ nickname: nicknameSchema, loginId: staffLoginIdSchema.optional(), password: passwordSchema.optional() }).refine((b) => !b.loginId === !b.password, "ログインIDとパスワードは両方入力してください")), async (c) => {
     const auth = requireAuth(c);

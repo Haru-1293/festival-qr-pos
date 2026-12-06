@@ -1,3 +1,4 @@
+import { MyLoginQr } from "@/components/MyLoginQr";
 import { ChevronsLeft, ChevronsRight, LogOut, Menu, QrCode, type LucideIcon } from "lucide-react";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
@@ -113,6 +114,19 @@ export function ConsoleLayout({ nav, brand }: { nav: NavItem[]; brand: string })
         </div>
         <div className="flex flex-col gap-2 border-t border-border pt-2">
           {user}
+          <MyLoginQr>
+            {(open) => (
+              <button
+                onClick={open}
+                title="自分のログインQR"
+                aria-label="自分のログインQR"
+                className={cn("flex h-10 items-center gap-3 rounded-lg px-3 text-sm font-semibold text-foreground/80 hover:bg-accent", collapsed && "justify-center px-0")}
+              >
+                <QrCode className="size-5 shrink-0" />
+                {!collapsed && "自分のログインQR"}
+              </button>
+            )}
+          </MyLoginQr>
           <button
             onClick={() => void logout()}
             title="ログアウト"
@@ -148,6 +162,13 @@ export function ConsoleLayout({ nav, brand }: { nav: NavItem[]; brand: string })
             </p>
           </div>
           {me && <span className="hidden max-w-[12rem] truncate text-xs opacity-90 sm:inline">{me.user.nickname}</span>}
+          <MyLoginQr>
+            {(open) => (
+              <button onClick={open} className="rounded-lg p-2 hover:bg-white/15 md:hidden" aria-label="自分のログインQR">
+                <QrCode className="size-5" />
+              </button>
+            )}
+          </MyLoginQr>
           <button onClick={() => void logout()} className="rounded-lg p-2 hover:bg-white/15 md:hidden" aria-label="ログアウト">
             <LogOut className="size-5" />
           </button>

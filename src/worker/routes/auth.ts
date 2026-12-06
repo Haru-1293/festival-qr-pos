@@ -6,19 +6,22 @@ import type { Role } from "@shared/roles";
 import type { AppEnv, AuthContext } from "../env";
 import { auditStmt, auditStmtIfExists } from "../lib/audit";
 import { hashPassword, sha256Hex, verifyPassword } from "../lib/crypto";
-import { badRequest, conflict, forbidden, unauthorized } from "../lib/errors";
+import { badRequest, conflict, forbidden, notFound, unauthorized } from "../lib/errors";
 import { newId } from "../lib/ids";
 import { DEFAULT_EXPIRY_POLICY, getExpiryPolicy, resolveExpiry } from "../lib/expiry";
 import { assertNotLimited, clearFailures, loadLimitState, recordFailure } from "../lib/loginLimit";
 import { buildSessionStmts, clearSessionCookie, deviceLabelFrom, writeSessionCookie } from "../lib/session";
 import { capByGlobal } from "../lib/globalExpiry";
 import { currentLegalVersions } from "../lib/legal";
-import { isUniqueViolation } from "../lib/users";
+import { buildLoginQrIssue, isLoginQrRole, isUniqueViolation, readLoginQr, roleOfLoginQr } from "../lib/users";
+import { vaultSecret } from "../lib/vault";
 import { requireAuth } from "../middleware/auth";
 import { emailSchema, nicknameSchema, passwordSchema } from "../lib/validation";
 
-export const RECEPTION_QR_PATTERN = /^FES1:R:[A-Za-z0-9_-]{32}$/;
-export const CLERK_QR_PATTERN = /^FES1:C:[A-Za-z0-9_-]{32}$/;
+async function verifyOwnPassword(c: Context<AppEnv>, userId: string, password: string) {
+  const row = await c.env.DB.prepare("SELECT password_hash FROM users WHERE id = ?").bind(userId).first<{ password_hash: string | null }>();
+  if (!row?.password_hash || !(await verifyPassword(password, row.password_hash))) throw unauthorized("パスワードが違います", "INVALID_CREDENTIALS");
+}
 
 interface MeRow {
   id: string;
@@ -62,7 +65,7 @@ export async function loadMe(db: D1Database, auth: Pick<AuthContext, "userId">):
 
 /** トークンの先頭(R/C)と、QRを持つユーザーの役割が一致したときだけログインさせる */
 async function loginWithQr(c: Context<AppEnv>, token: string) {
-  const role: Role | null = RECEPTION_QR_PATTERN.test(token) ? "RECEPTION" : CLERK_QR_PATTERN.test(token) ? "CLERK" : null;
+  const role: Role | null = roleOfLoginQr(token);
   if (!role) throw unauthorized("ログインQRが無効です", "INVALID_QR");
   const db = c.env.DB;
   const user = await db
@@ -78,7 +81,7 @@ async function loginWithQr(c: Context<AppEnv>, token: string) {
     ...session.stmts,
     auditStmt(db, {
       actor: { userId: user.id, role: user.role },
-      action: role === "CLERK" ? "auth.clerk_qr_login" : "auth.reception_login",
+      action: role === "CLERK" ? "auth.clerk_qr_login" : role === "RECEPTION" ? "auth.reception_login" : "auth.qr_login",
       targetType: "user",
       targetId: user.id,
     }),
@@ -172,6 +175,42 @@ export const authRoutes = new Hono<AppEnv>()
   .post("/reception-login", zValidator("json", z.object({ token: z.string().trim().max(100) })), (c) =>
     loginWithQr(c, c.req.valid("json").token),
   )
+  // 自分のログインQRの発行(再発行)。パスワードで本人確認する。ほかの端末はログアウトされ、いまの端末は残る
+  .post("/my-login-qr", zValidator("json", z.object({ password: z.string().min(1).max(200) })), async (c) => {
+    const auth = requireAuth(c);
+    if (!isLoginQrRole(auth.role)) throw forbidden("この種類のアカウントはログインQRを使えません");
+    await verifyOwnPassword(c, auth.userId, c.req.valid("json").password);
+    const qr = await buildLoginQrIssue(c.env.DB, auth, auth.userId, auth.role, "本人が発行", vaultSecret(c.env), auth.sessionHash);
+    await c.env.DB.batch(qr.stmts);
+    c.header("Cache-Control", "no-store");
+    return c.json({ userId: auth.userId, token: qr.token });
+  })
+  // 自分の有効なログインQRをもう一度表示する(パスワードで本人確認。閲覧は記録される)
+  .post("/my-login-qr/view", zValidator("json", z.object({ password: z.string().min(1).max(200) })), async (c) => {
+    const auth = requireAuth(c);
+    if (!isLoginQrRole(auth.role)) throw forbidden("この種類のアカウントはログインQRを使えません");
+    await verifyOwnPassword(c, auth.userId, c.req.valid("json").password);
+    const qr = await readLoginQr(c.env.DB, vaultSecret(c.env), auth.userId);
+    if (!qr) throw notFound("ログインQRがまだありません(または再表示できません)。「発行」で作ってください", "QR_NOT_STORED");
+    await c.env.DB.batch([auditStmt(c.env.DB, { actor: auth, action: "login_qr.view", targetType: "user", targetId: auth.userId })]);
+    c.header("Cache-Control", "no-store");
+    return c.json({ userId: auth.userId, token: qr.token, issuedAt: qr.issuedAt });
+  })
+  // 自分のログインQRを失効させる
+  .post("/my-login-qr/revoke", zValidator("json", z.object({ password: z.string().min(1).max(200) })), async (c) => {
+    const auth = requireAuth(c);
+    await verifyOwnPassword(c, auth.userId, c.req.valid("json").password);
+    await c.env.DB.batch([
+      c.env.DB.prepare("UPDATE reception_login_qrs SET revoked_at = ?, revoked_by = ?, revoke_reason = ? WHERE user_id = ? AND revoked_at IS NULL").bind(Date.now(), auth.userId, "本人が失効", auth.userId),
+      auditStmt(c.env.DB, { actor: auth, action: "login_qr.revoke", targetType: "user", targetId: auth.userId, reason: "本人が失効" }),
+    ]);
+    return c.json({ ok: true });
+  })
+  .get("/my-login-qr", async (c) => {
+    const auth = requireAuth(c);
+    const r = await c.env.DB.prepare("SELECT issued_at FROM reception_login_qrs WHERE user_id = ? AND revoked_at IS NULL").bind(auth.userId).first<{ issued_at: number }>();
+    return c.json({ supported: isLoginQrRole(auth.role), issuedAt: r?.issued_at ?? null });
+  })
   .post("/logout", async (c) => {
     const auth = c.get("auth");
     if (auth) {

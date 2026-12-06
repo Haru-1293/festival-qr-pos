@@ -1,4 +1,5 @@
-import { LogOut } from "lucide-react";
+import { LogOut, QrCode } from "lucide-react";
+import { MyLoginQr } from "@/components/MyLoginQr";
 import type { ReactNode } from "react";
 import { ROLE_LABELS } from "@shared/roles";
 import { useAuth } from "@/lib/auth";
@@ -14,6 +15,15 @@ export function Shell({ title, children, wide = false }: { title: string; childr
             <p className="truncate text-base font-bold leading-tight">{title}</p>
             <p className="truncate text-xs opacity-90">{settings.festivalName}</p>
           </div>
+          {me && (
+            <MyLoginQr>
+              {(open) => (
+                <button onClick={open} className="mr-1 shrink-0 rounded-lg p-2 hover:bg-white/15" aria-label="自分のログインQR" title="自分のログインQR">
+                  <QrCode className="size-5" />
+                </button>
+              )}
+            </MyLoginQr>
+          )}
           {me && (
             <button
               onClick={() => void logout()}

@@ -35,6 +35,7 @@ export function PrintSheet({
   onClose,
   notice,
   extra,
+  cutLines = false,
 }: {
   kind: PrintKind;
   title: string;
@@ -43,6 +44,8 @@ export function PrintSheet({
   onClose: () => void;
   notice?: ReactNode;
   extra?: ReactNode;
+  /** カードの間に切り取りの点線を入れる(まとめて印刷するとき) */
+  cutLines?: boolean;
 }) {
   const [templates, setTemplates] = useState<PrintTemplateSummary[]>([]);
   const [selId, setSelId] = useState<string>(() => readStore(kind).id);
@@ -189,10 +192,17 @@ export function PrintSheet({
         {/* 用紙に出る部分。画面ではA4の幅で見せ、印刷ではこの部分だけが出る */}
         <div className="overflow-x-auto rounded-lg bg-muted p-3 print:overflow-visible print:bg-transparent print:p-0">
           <div className="mx-auto bg-white print:bg-transparent" style={{ width: "186mm", maxWidth: "none" }}>
-            <div className="flex flex-wrap" style={{ gap: `${layout.gapMm}mm`, position: "relative", left: `${dx}mm`, top: `${dy}mm` }}>
-              {items.map((d, i) => (
-                <PrintCard key={i} layout={layout} image={image} data={d} width={`${layout.widthMm}mm`} className="border border-neutral-300 print:border-transparent" />
-              ))}
+            <div className="flex flex-wrap" style={{ gap: cutLines ? 0 : `${layout.gapMm}mm`, position: "relative", left: `${dx}mm`, top: `${dy}mm` }}>
+              {items.map((d, i) =>
+                cutLines ? (
+                  // 切り取り線: カードの外側の余白(すき間の半分ずつ)の縁に点線を引く。隣り合うカードの線は重なる
+                  <div key={i} style={{ padding: `${layout.gapMm / 2}mm`, outline: "0.25mm dashed #777", breakInside: "avoid" }}>
+                    <PrintCard layout={layout} image={image} data={d} width={`${layout.widthMm}mm`} className="border border-neutral-300 print:border-transparent" />
+                  </div>
+                ) : (
+                  <PrintCard key={i} layout={layout} image={image} data={d} width={`${layout.widthMm}mm`} className="border border-neutral-300 print:border-transparent" />
+                ),
+              )}
             </div>
           </div>
         </div>

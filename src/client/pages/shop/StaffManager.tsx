@@ -3,6 +3,8 @@ import { KeyRound, Pencil, QrCode, UserPlus } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { ReceptionQrIssued, UserDto } from "@shared/api";
 import { ROLE_LABELS } from "@shared/roles";
+import { LoginQrBulkPrint } from "@/components/LoginQrBulkPrint";
+import { BulkUserImport } from "@/pages/admin/BulkUserImport";
 import { LoginQrDialog } from "@/components/LoginQrDialog";
 import { ErrorText, Field } from "@/components/Shell";
 import { Badge } from "@/components/ui/badge";
@@ -171,6 +173,10 @@ export function StaffManager({ shopId }: { shopId: string }) {
           </form>
         </CardContent>
       </Card>
+
+      <BulkUserImport scope={{ kind: "SHOP", shopId }} onDone={() => void load().catch(() => undefined)} />
+
+      <LoginQrBulkPrint scope={{ kind: "SHOP", shopId }} />
 
       <Card>
         <CardHeader>
