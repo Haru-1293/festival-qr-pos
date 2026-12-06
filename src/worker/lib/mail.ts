@@ -6,7 +6,8 @@ import { openText, sealText, vaultSecret } from "./vault";
 
 export type MailSlot = "PRIMARY" | "SUB";
 export type MailProvider = "GOOGLE" | "MICROSOFT" | "SMTP";
-export type MailAuth = "OAUTH2" | "PASSWORD";
+/** OAUTH2=OAuth 2.0(XOAUTH2)、PASSWORD=パスワード(方式は自動)、PLAIN/LOGIN=パスワード(方式を指定)、NONE=認証なし(SMTPのみ) */
+export type MailAuth = "OAUTH2" | "PASSWORD" | "PLAIN" | "LOGIN" | "NONE";
 
 export interface MailAccountRow extends OAuthSpec {
   slot: MailSlot;
@@ -71,10 +72,14 @@ export async function sendViaAccount(env: Pick<Bindings, "PIN_PEPPER">, a: MailA
   const domain = a.from_address.split("@")[1] ?? "localhost";
   const user = a.username || a.from_address;
 
-  if (a.auth === "PASSWORD") {
+  if (a.auth === "NONE") {
+    await smtpSend({ ...smtpTarget(a), auth: { kind: "NONE" }, from: a.from_address, to: m.to, data: buildMime(msg, domain) });
+    return;
+  }
+  if (a.auth !== "OAUTH2") {
     if (!secret.password) throw new Error("パスワードが保存されていません(PIN_PEPPERが変わった可能性があります。入力し直してください)");
     const t = smtpTarget(a);
-    await smtpSend({ ...t, auth: { kind: "PASSWORD", username: user, password: secret.password }, from: a.from_address, to: m.to, data: buildMime(msg, domain) });
+    await smtpSend({ ...t, auth: { kind: "PASSWORD", mechanism: a.auth === "PLAIN" ? "PLAIN" : a.auth === "LOGIN" ? "LOGIN" : "AUTO", username: user, password: secret.password }, from: a.from_address, to: m.to, data: buildMime(msg, domain) });
     return;
   }
   // OAuth2

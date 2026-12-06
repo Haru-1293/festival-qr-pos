@@ -4,8 +4,11 @@ export interface SmtpOptions {
   host: string;
   port: number;
   security: "SSL" | "STARTTLS" | "NONE";
-  /** PASSWORD=ユーザー名+パスワード、XOAUTH2=アクセストークン */
-  auth: { kind: "PASSWORD"; username: string; password: string } | { kind: "XOAUTH2"; username: string; token: string } | { kind: "NONE" };
+  /**
+   * PASSWORD=ユーザー名+パスワード(mechanism: AUTO=サーバーが対応する方式を自動で選ぶ / PLAIN / LOGIN)、
+   * XOAUTH2=アクセストークン、NONE=認証しない
+   */
+  auth: { kind: "PASSWORD"; mechanism?: "AUTO" | "PLAIN" | "LOGIN"; username: string; password: string } | { kind: "XOAUTH2"; username: string; token: string } | { kind: "NONE" };
   from: string;
   to: string;
   /** DATA に入れるメール本文(CRLF区切り) */
@@ -79,7 +82,8 @@ export async function smtpSend(o: SmtpOptions): Promise<void> {
         ext = await conn.cmd(`EHLO ${name}`, [250], "あいさつ(EHLO)");
       }
       if (o.auth.kind === "PASSWORD") {
-        if (/AUTH[^\n]*PLAIN/i.test(ext) || !/AUTH/i.test(ext)) {
+        const mech = o.auth.mechanism ?? "AUTO";
+        if (mech === "PLAIN" || (mech === "AUTO" && (/AUTH[^\n]*PLAIN/i.test(ext) || !/AUTH/i.test(ext)))) {
           await conn.cmd(`AUTH PLAIN ${b64(`\0${o.auth.username}\0${o.auth.password}`)}`, [235], "ログイン");
         } else {
           await conn.cmd("AUTH LOGIN", [334], "ログイン");

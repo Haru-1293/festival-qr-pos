@@ -31,7 +31,7 @@ files=sorted(glob.glob(sys.argv[1]+'/*.json')); d=json.load(open(files[int(sys.a
 m=email.message_from_string(d['data'])
 subj=str(email.header.make_header(email.header.decode_header(m['Subject'])))
 text=m.get_payload(decode=True).decode()
-print({'auth':d['auth'],'to':d['to'],'subject':subj,'text':text,'from':d['from']}[sys.argv[3]] if sys.argv[3]!='token' else text.split('token=')[1].split()[0])
+print({'auth':d['auth'],'mech':d.get('mech'),'to':d['to'],'subject':subj,'text':text,'from':d['from']}[sys.argv[3]] if sys.argv[3]!='token' else text.split('token=')[1].split()[0])
 PY
 }
 ADMIN=$TMP/admin.jar; ALICE=$TMP/alice.jar; ALICE2=$TMP/alice2.jar; ANON=$TMP/anon.jar; MGR=$TMP/mgr.jar
@@ -197,6 +197,31 @@ M=$(nmail); req $ANON POST /api/auth/password-reset/request '{"loginId":"alice@e
 expect "有効期間は90分" 5400000 "$(sqlv "SELECT (expires_at - created_at) FROM password_resets ORDER BY created_at DESC LIMIT 1")"
 mailf $((M+1)) text | grep -q "90分" && { pass=$((pass+1)); echo "  ok   本文に90分"; } || { fail=$((fail+1)); echo "  FAIL 本文の時間"; }
 req $ADMIN PUT /api/admin/settings/reset-ttl '{"minutes":60}'; check "既定に戻す" 200
+
+echo "== SMTPの認証方式(自動・PLAIN・LOGIN・認証なし) =="
+base='"provider":"SMTP","fromAddress":"noreply@example.com","host":"127.0.0.1","port":2525,"security":"NONE"'
+N0=$(nmail)
+req $ADMIN PUT /api/admin/mail/accounts/PRIMARY "{\"auth\":\"PLAIN\",$base,\"username\":\"mailuser\",\"password\":\"mailpass\"}"; check "PLAINで登録" 200
+req $ADMIN POST /api/admin/mail/accounts/PRIMARY/test '{"to":"me@example.com"}'; expect "PLAINで送れる" True "$(jget "['ok']")"
+waitmail $((N0+1)); expect "PLAINで認証した" PLAIN "$(mailf $((N0+1)) mech)"
+req $ADMIN PUT /api/admin/mail/accounts/PRIMARY "{\"auth\":\"LOGIN\",$base,\"username\":\"mailuser\"}"; check "LOGINに変更(保存済みパスワードを使う)" 200
+req $ADMIN POST /api/admin/mail/accounts/PRIMARY/test '{"to":"me@example.com"}'; expect "LOGINで送れる" True "$(jget "['ok']")"
+waitmail $((N0+2)); expect "LOGINで認証した" LOGIN "$(mailf $((N0+2)) mech)"
+req $ADMIN PUT /api/admin/mail/accounts/PRIMARY "{\"auth\":\"PASSWORD\",$base,\"username\":\"mailuser\"}"; check "自動に変更" 200
+req $ADMIN POST /api/admin/mail/accounts/PRIMARY/test '{"to":"me@example.com"}'; expect "自動で送れる" True "$(jget "['ok']")"
+waitmail $((N0+3)); expect "自動はPLAINを選ぶ" PLAIN "$(mailf $((N0+3)) mech)"
+req $ADMIN PUT /api/admin/mail/accounts/PRIMARY "{\"auth\":\"NONE\",$base,\"username\":\"ignored\"}"; check "認証なしで登録" 200
+req $ADMIN GET /api/admin/mail; expect "認証なしはパスワードを保存しない" False "$(jget "['accounts'][0]['hasPassword']")"
+expect "認証なしはユーザー名も保存しない" "" "$(sqlv "SELECT COALESCE(username,'') FROM mail_accounts WHERE slot='PRIMARY'")"
+req $ADMIN POST /api/admin/mail/accounts/PRIMARY/test '{"to":"me@example.com"}'; expect "認証を求めるサーバーには送れない" False "$(jget "['ok']")"
+touch $MD/open
+req $ADMIN POST /api/admin/mail/accounts/PRIMARY/test '{"to":"me@example.com"}'; expect "認証なしのサーバーには送れる" True "$(jget "['ok']")"
+waitmail $((N0+4)); expect "認証なしで届いた" NONE "$(mailf $((N0+4)) mech)"
+rm -f $MD/open
+req $ADMIN PUT /api/admin/mail/accounts/PRIMARY "{\"auth\":\"PLAIN\",$base,\"username\":\"mailuser\"}"; check "認証なしからPLAINへ: パスワードが必要" 400
+req $ADMIN PUT /api/admin/mail/accounts/PRIMARY '{"provider":"GOOGLE","auth":"PLAIN","fromAddress":"a@gmail.com","password":"x"}'; check "GoogleではPLAINは選べない" 400
+req $ADMIN PUT /api/admin/mail/accounts/PRIMARY '{"provider":"MICROSOFT","auth":"NONE","fromAddress":"a@example.com"}'; check "Microsoftでは認証なしは選べない" 400
+req $ADMIN PUT /api/admin/mail/accounts/PRIMARY "$P"; check "元に戻す" 200
 
 echo "== 登録の削除 =="
 req $ADMIN DELETE /api/admin/mail/accounts/SUB; check "サブを削除" 200

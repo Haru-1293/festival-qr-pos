@@ -26,7 +26,7 @@ const opt = <T extends z.ZodTypeAny>(s: T) => s.nullable().optional();
 
 const accountSchema = z.object({
   provider: z.enum(["GOOGLE", "MICROSOFT", "SMTP"]),
-  auth: z.enum(["OAUTH2", "PASSWORD"]),
+  auth: z.enum(["OAUTH2", "PASSWORD", "PLAIN", "LOGIN", "NONE"]),
   fromAddress: emailSchema,
   fromName: opt(z.string().trim().max(60)),
   username: opt(z.string().trim().max(200)),
@@ -199,12 +199,16 @@ export const adminMailRoutes = new Hono<AppEnv>()
       token_url: b.auth === "OAUTH2" && b.provider === "SMTP" ? blank(b.tokenUrl) : null,
       scope: b.auth === "OAUTH2" && b.provider === "SMTP" ? blank(b.scope) : null,
     };
+    if (b.provider !== "SMTP" && (b.auth === "PLAIN" || b.auth === "LOGIN" || b.auth === "NONE")) throw badRequest("この認証方式は、SMTPサーバーを直接指定するときだけ選べます");
     if (b.provider === "SMTP" && (!next.host || !next.port || !next.security)) throw badRequest("SMTPのホスト・ポート・暗号化方式を入力してください");
     if (b.provider === "SMTP" && b.auth === "OAUTH2" && (!next.auth_url || !next.token_url)) throw badRequest("認可URLとトークンURLを入力してください");
 
     const secret: MailSecret = {};
     let reauthorize = false;
-    if (b.auth === "PASSWORD") {
+    if (b.auth === "NONE") {
+      // 認証なし: 資格情報は保存しない(ユーザー名も使わない)
+      next.username = null;
+    } else if (b.auth !== "OAUTH2") {
       // Googleのアプリパスワードは「abcd efgh ijkl mnop」のように空白つきで表示されるので、空白は取り除く
       secret.password = (b.provider === "GOOGLE" ? b.password?.replace(/\s+/g, "") : b.password) || curSecret.password;
       if (!secret.password) throw badRequest(b.provider === "GOOGLE" ? "アプリパスワードを入力してください" : "パスワードを入力してください");

@@ -14,7 +14,7 @@ import { formatDateTime } from "@/lib/utils";
 
 type Slot = "PRIMARY" | "SUB";
 type Provider = "GOOGLE" | "MICROSOFT" | "SMTP";
-type AuthKind = "OAUTH2" | "PASSWORD";
+type AuthKind = "OAUTH2" | "PASSWORD" | "PLAIN" | "LOGIN" | "NONE";
 type Security = "SSL" | "STARTTLS" | "NONE";
 
 interface Account {
@@ -195,7 +195,14 @@ function AccountCard({ slot, account, state, reload }: { slot: Slot; account: Ac
         <form onSubmit={submit} className="flex flex-col gap-3">
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="サービス">
-              <Select value={f.provider} onValueChange={(v) => set("provider", v as Provider)}>
+              <Select
+                value={f.provider}
+                onValueChange={(v) => {
+                  set("provider", v as Provider);
+                  // SMTPでしか選べない認証方式のまま、GoogleやMicrosoftに切り替えたときは、パスワードに戻す
+                  if (v !== "SMTP" && (f.auth === "PLAIN" || f.auth === "LOGIN" || f.auth === "NONE")) set("auth", "PASSWORD");
+                }}
+              >
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
@@ -214,8 +221,11 @@ function AccountCard({ slot, account, state, reload }: { slot: Slot; account: Ac
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="OAUTH2">OAuth 2.0</SelectItem>
-                  <SelectItem value="PASSWORD">{f.provider === "GOOGLE" ? "アプリパスワード" : "パスワード"}</SelectItem>
+                  <SelectItem value="OAUTH2">{smtp ? "OAuth 2.0(XOAUTH2)" : "OAuth 2.0"}</SelectItem>
+                  <SelectItem value="PASSWORD">{f.provider === "GOOGLE" ? "アプリパスワード" : smtp ? "パスワード(方式を自動で選ぶ)" : "パスワード"}</SelectItem>
+                  {smtp && <SelectItem value="PLAIN">パスワード(AUTH PLAIN)</SelectItem>}
+                  {smtp && <SelectItem value="LOGIN">パスワード(AUTH LOGIN)</SelectItem>}
+                  {smtp && <SelectItem value="NONE">認証なし</SelectItem>}
                 </SelectContent>
               </Select>
             </Field>
@@ -249,13 +259,15 @@ function AccountCard({ slot, account, state, reload }: { slot: Slot; account: Ac
               </Field>
             </div>
           )}
-          {(smtp || !oauth) && (
+          {(smtp || !oauth) && f.auth !== "NONE" && (
             <Field label="ユーザー名" hint={smtp ? "空欄なら送信元のメールアドレスを使います" : "空欄なら送信元のメールアドレス"}>
               <Input value={f.username} onChange={(e) => set("username", e.target.value)} autoCapitalize="none" autoComplete="off" />
             </Field>
           )}
 
-          {!oauth ? (
+          {f.auth === "NONE" ? (
+            <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">ユーザー名とパスワードを使わずに送ります。社内や学内のメールサーバーなど、認証を求めないサーバー向けです。インターネット上のサーバーでは、ほとんどの場合送信できません。</p>
+          ) : !oauth ? (
             <Field label={f.provider === "GOOGLE" ? "アプリパスワード" : "パスワード"} hint={account?.hasPassword ? "保存済みです。変えるときだけ入力してください" : f.provider === "GOOGLE" ? "Googleアカウントの2段階認証を有効にして発行する16文字のパスワード" : undefined}>
               <Input type="password" value={f.password} onChange={(e) => set("password", e.target.value)} autoComplete="new-password" placeholder={account?.hasPassword ? "••••••••(保存済み)" : ""} />
             </Field>

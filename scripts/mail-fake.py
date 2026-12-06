@@ -13,7 +13,7 @@ def failing(kind):
 async def smtp(reader, writer):
     async def say(s): writer.write((s + "\r\n").encode()); await writer.drain()
     await say("220 fake ESMTP")
-    kind = None; user = None; mail_from = None; rcpt = None
+    kind = None; user = None; mech = None; mail_from = None; rcpt = None
     while True:
         line = await reader.readline()
         if not line: break
@@ -21,7 +21,14 @@ async def smtp(reader, writer):
         if up.startswith("EHLO"): await say("250-fake\r\n250 AUTH PLAIN LOGIN XOAUTH2")
         elif up.startswith("AUTH PLAIN"):
             _, u, p = base64.b64decode(cmd.split(" ", 2)[2]).decode().split("\0")
-            if u == "mailuser" and p == "mailpass" and not failing("PASSWORD"): kind, user = "PASSWORD", u; await say("235 ok")
+            if u == "mailuser" and p == "mailpass" and not failing("PASSWORD"): kind, user, mech = "PASSWORD", u, "PLAIN"; await say("235 ok")
+            else: await say("535 bad credentials")
+        elif up == "AUTH LOGIN":
+            await say("334 VXNlcm5hbWU6")
+            u = base64.b64decode((await reader.readline()).decode().strip()).decode()
+            await say("334 UGFzc3dvcmQ6")
+            p = base64.b64decode((await reader.readline()).decode().strip()).decode()
+            if u == "mailuser" and p == "mailpass" and not failing("PASSWORD"): kind, user, mech = "PASSWORD", u, "LOGIN"; await say("235 ok")
             else: await say("535 bad credentials")
         elif up.startswith("AUTH XOAUTH2"):
             raw = base64.b64decode(cmd.split(" ", 2)[2]).decode()
@@ -29,6 +36,7 @@ async def smtp(reader, writer):
             if tok.startswith("AT-") and not failing("XOAUTH2"): kind, user = "XOAUTH2", raw.split("\x01")[0][5:]; await say("235 ok")
             else: await say("535 bad token")
         elif up.startswith("MAIL FROM"):
+            if kind is None and os.path.exists(os.path.join(MAILDIR, "open")): kind, mech = "NONE", "NONE"  # 認証を求めないサーバーのまね
             if kind is None: await say("530 auth required"); continue
             mail_from = cmd[10:].strip("<>"); await say("250 ok")
         elif up.startswith("RCPT TO"): rcpt = cmd[8:].strip("<>"); await say("250 ok")
@@ -40,7 +48,7 @@ async def smtp(reader, writer):
                 if l == ".\r\n": break
                 data.append(l[1:] if l.startswith("..") else l)
             n = next(counter)
-            open(os.path.join(MAILDIR, f"{n:04d}.json"), "w").write(json.dumps({"auth": kind, "user": user, "from": mail_from, "to": rcpt, "data": "".join(data)}))
+            open(os.path.join(MAILDIR, f"{n:04d}.json"), "w").write(json.dumps({"auth": kind, "mech": mech, "user": user, "from": mail_from, "to": rcpt, "data": "".join(data)}))
             await say("250 queued")
         elif up == "QUIT": await say("221 bye"); break
         else: await say("500 ?")
