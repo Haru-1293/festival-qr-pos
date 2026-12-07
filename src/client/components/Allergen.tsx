@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 const CUSTOM = import.meta.glob("../assets/allergens/*.{png,webp,svg,jpg,jpeg}", { eager: true, query: "?url", import: "default" }) as Record<string, string>;
 const customUrl = (key: AllergenKey): string | undefined => Object.entries(CUSTOM).find(([path]) => new RegExp(`/${key}\\.[a-z]+$`).test(path))?.[1];
 
-const SHAPES: Record<AllergenKey, ReactNode> = {
+const SHAPES: Partial<Record<AllergenKey, ReactNode>> = {
   egg: <path d="M12 3c-3.6 0-6.5 5.2-6.5 9.6A6.5 6.5 0 0 0 12 21a6.5 6.5 0 0 0 6.5-8.4C18.5 8.2 15.6 3 12 3z" />,
   milk: (
     <>
@@ -60,14 +60,14 @@ export function AllergenIcon({ k, size = 24, className }: { k: AllergenKey; size
       role="img"
       aria-label={label}
       title={label}
-      className={cn("inline-flex shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground", className)}
+      className={cn("inline-flex shrink-0 items-center justify-center overflow-hidden text-foreground", url ? "rounded-full" : "rounded-md border border-border bg-card", className)}
       style={{ width: size, height: size }}
     >
       {url ? (
-        <img src={url} alt="" width={size - 4} height={size - 4} className="object-contain" />
+        <img src={url} alt="" width={size} height={size} className="size-full object-cover" />
       ) : (
         <svg viewBox="0 0 24 24" width={size - 6} height={size - 6} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-          {SHAPES[k]}
+          {SHAPES[k] ?? <circle cx="12" cy="12" r="7" />}
         </svg>
       )}
     </span>
@@ -88,7 +88,7 @@ export function AllergenIcons({ keys, size = 22, className }: { keys: readonly A
 
 /** 詳細用: ロゴと名前 */
 export function AllergenList({ keys }: { keys: readonly AllergenKey[] }) {
-  if (keys.length === 0) return <p className="text-sm text-muted-foreground">表示すべき特定原材料(7品目)は使っていません</p>;
+  if (keys.length === 0) return <p className="text-sm text-muted-foreground">表示すべきアレルゲンは使っていません</p>;
   return (
     <ul className="flex flex-wrap gap-1.5">
       {keys.map((k) => (
@@ -101,25 +101,38 @@ export function AllergenList({ keys }: { keys: readonly AllergenKey[] }) {
   );
 }
 
-/** 商品編集用の選択(チェックでオン・オフ) */
-export function AllergenPicker({ value, onChange }: { value: AllergenKey[]; onChange: (v: AllergenKey[]) => void }) {
+/** 1つのアレルゲンのボタン(商品編集用) */
+function PickButton({ k, label, on, toggle }: { k: AllergenKey; label: string; on: boolean; toggle: () => void }) {
   return (
-    <div className="flex flex-wrap gap-2" role="group" aria-label="アレルゲン">
-      {ALLERGENS.map((a) => {
-        const on = value.includes(a.key);
-        return (
-          <button
-            key={a.key}
-            type="button"
-            aria-pressed={on}
-            onClick={() => onChange(on ? value.filter((x) => x !== a.key) : [...value, a.key])}
-            className={cn("inline-flex h-10 items-center gap-1.5 rounded-full border-2 py-0.5 pl-1 pr-3 text-sm font-semibold", on ? "border-primary bg-secondary" : "border-border bg-card")}
-          >
-            <AllergenIcon k={a.key} size={28} />
-            {a.label}
-          </button>
-        );
-      })}
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={toggle}
+      className={cn("inline-flex h-10 items-center gap-1.5 rounded-full border-2 py-0.5 pl-1 pr-3 text-sm font-semibold", on ? "border-primary bg-secondary" : "border-border bg-card")}
+    >
+      <AllergenIcon k={k} size={28} />
+      {label}
+    </button>
+  );
+}
+
+/** 商品編集用の選択(チェックでオン・オフ)。表示の義務がある7品目と、表示を推奨するものに分ける */
+export function AllergenPicker({ value, onChange }: { value: AllergenKey[]; onChange: (v: AllergenKey[]) => void }) {
+  const group = (title: string, list: typeof ALLERGENS[number][]) => (
+    <div>
+      <p className="mb-1.5 text-xs font-bold text-muted-foreground">{title}</p>
+      <div className="flex flex-wrap gap-2">
+        {list.map((a) => {
+          const on = value.includes(a.key);
+          return <PickButton key={a.key} k={a.key} label={a.label} on={on} toggle={() => onChange(on ? value.filter((x) => x !== a.key) : [...value, a.key])} />;
+        })}
+      </div>
+    </div>
+  );
+  return (
+    <div className="flex flex-col gap-3" role="group" aria-label="アレルゲン">
+      {group("表示が義務の7品目(特定原材料)", ALLERGENS.filter((a) => a.required))}
+      {group("表示を推奨するもの(特定原材料に準ずるもの)", ALLERGENS.filter((a) => !a.required))}
     </div>
   );
 }
