@@ -60,11 +60,11 @@ export function AllergenIcon({ k, size = 24, className }: { k: AllergenKey; size
       role="img"
       aria-label={label}
       title={label}
-      className={cn("inline-flex shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground", className)}
+      className={cn("inline-flex shrink-0 items-center justify-center overflow-hidden text-foreground", url ? "rounded-full" : "rounded-md border border-border bg-card", className)}
       style={{ width: size, height: size }}
     >
       {url ? (
-        <img src={url} alt="" width={size - 4} height={size - 4} className="object-contain" />
+        <img src={url} alt="" width={size} height={size} className="size-full object-cover" />
       ) : (
         <svg viewBox="0 0 24 24" width={size - 6} height={size - 6} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
           {SHAPES[k] ?? <circle cx="12" cy="12" r="7" />}
