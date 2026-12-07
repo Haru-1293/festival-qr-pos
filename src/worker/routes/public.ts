@@ -33,7 +33,7 @@ export const publicRoutes = new Hono<AppEnv>()
     const [products, sets] = await Promise.all([
       db
         .prepare(
-          `SELECT id, name, price, description, image_key, manual_sold_out, track_stock, stock_qty, allergens, sale_mode, tab_id FROM products
+          `SELECT id, name, price, description, image_key, manual_sold_out, track_stock, stock_qty, (allergens | (allergens_ext << 7)) AS allergens, sale_mode, tab_id FROM products
             WHERE shop_id = ? AND status = 'ACTIVE' ORDER BY sort_order, created_at`,
         )
         .bind(shopId)

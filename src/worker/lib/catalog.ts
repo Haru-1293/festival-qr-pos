@@ -90,7 +90,7 @@ export async function loadProducts(
   const [{ results: rows }, { results: tagRows }] = await Promise.all([
     db
       .prepare(
-        `SELECT id, name, price, description, sale_mode, status, manual_sold_out, track_stock, stock_qty, discountable, sort_order, image_key, allergens, tab_id
+        `SELECT id, name, price, description, sale_mode, status, manual_sold_out, track_stock, stock_qty, discountable, sort_order, image_key, (allergens | (allergens_ext << 7)) AS allergens, tab_id
            FROM products WHERE ${where.join(" AND ")} ORDER BY sort_order, created_at`,
       )
       .bind(shopId)

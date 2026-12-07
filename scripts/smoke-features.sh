@@ -78,6 +78,13 @@ expect "一覧にアレルゲン" "egg,wheat" "$(python3 -I -c "import json;d=js
 req $MGR PATCH /api/catalog/$SA/products/$COLA '{"allergens":["milk"]}'; check "アレルゲン更新" 200
 req $ANON GET /api/public/shops/$SA/menu; check "公開メニュー" 200
 expect "公開メニューのアレルゲン" "milk" "$(python3 -I -c "import json;d=json.load(open('$TMP/body'));print(','.join([i for i in d['items'] if i['name']=='コーラ'][0]['allergens']))")"
+req $MGR PATCH /api/catalog/$SA/products/$COLA '{"allergens":["pistachio","egg","matsutake","sesame","pork"]}'; check "29品目: 7品目より上のアレルゲンも保存できる" 200
+req $ANON GET /api/public/shops/$SA/menu
+expect "公開メニューに全部出る(並びは決まった順)" "egg,sesame,pork,matsutake,pistachio" "$(python3 -I -c "import json;d=json.load(open('$TMP/body'));print(','.join([i for i in d['items'] if i['name']=='コーラ'][0]['allergens']))")"
+ALL='["egg","milk","wheat","buckwheat","peanut","shrimp","crab","abalone","squid","salmon_roe","orange","cashew","kiwi","beef","walnut","sesame","salmon","mackerel","soy","chicken","banana","pork","matsutake","peach","yam","apple","gelatin","almond","macadamia","pistachio"]'
+req $MGR PATCH /api/catalog/$SA/products/$COLA "{\"allergens\":$ALL}"; check "30品目すべてを同時に保存" 200
+req $MGR GET /api/catalog/$SA/products
+expect "30品目すべて読み出せる" 30 "$(python3 -I -c "import json;d=json.load(open('$TMP/body'));print(len([p for p in d['products'] if p['name']=='コーラ'][0]['allergens']))")"
 req $MGR PATCH /api/catalog/$SA/products/$COLA '{"allergens":[]}'; check "アレルゲンを空に" 200
 req $MGR POST /api/catalog/$SA/sets "{\"name\":\"セット\",\"price\":400,\"discountable\":true,\"sortOrder\":0,\"segments\":[{\"name\":\"フード\",\"required\":true,\"pickCount\":1,\"allowDuplicate\":false,\"items\":[{\"productId\":\"$YAKI\",\"surcharge\":0}]},{\"name\":\"ドリンク\",\"required\":true,\"pickCount\":1,\"allowDuplicate\":false,\"items\":[{\"productId\":\"$COLA\",\"surcharge\":0}]}]}"; check "セット作成" 201
 req $ANON GET /api/public/shops/$SA/menu

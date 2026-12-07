@@ -43,3 +43,7 @@ export function allergensToBits(keys: readonly AllergenKey[]): number {
 export function bitsToAllergens(bits: number): AllergenKey[] {
   return ALLERGENS.filter((a) => (bits & a.bit) !== 0).map((a) => a.key);
 }
+
+/** DBの2つの列(allergens=下位7ビット、allergens_ext=それより上)に分けて保存するための変換 */
+export const ALLERGEN_BASE_MASK = 127;
+export const splitAllergenBits = (bits: number) => ({ base: bits & ALLERGEN_BASE_MASK, ext: bits >>> 7 });

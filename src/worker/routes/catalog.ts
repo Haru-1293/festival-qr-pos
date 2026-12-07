@@ -1,4 +1,4 @@
-import { ALLERGEN_KEYS, allergensToBits } from "@shared/allergens";
+import { ALLERGENS, ALLERGEN_KEYS, allergensToBits, splitAllergenBits } from "@shared/allergens";
 import { MENU_IMAGE_MAX_BYTES, assertMenuImage, dropMenuImageIfUnused, menuImageKeySchema, menuImageUrl, saveMenuImage } from "../lib/menuImages";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -23,7 +23,7 @@ const saleModeSchema = z.enum(["BOTH", "SINGLE_ONLY", "SET_ONLY"]);
 
 const costSchema = z.number().int("原価は整数で入力してください").min(0, "原価は0以上にしてください").max(10_000_000);
 
-const allergenSchema = z.array(z.enum(ALLERGEN_KEYS)).max(7);
+const allergenSchema = z.array(z.enum(ALLERGEN_KEYS)).max(ALLERGENS.length);
 
 const productBase = {
   name: z.string().trim().min(1, "商品名を入力してください").max(60, "商品名は60文字以内にしてください"),
@@ -237,10 +237,10 @@ export const catalogRoutes = new Hono<AppEnv>()
       await db.batch([
         db
           .prepare(
-            `INSERT INTO products (id, shop_id, name, price, description, sale_mode, status, manual_sold_out, track_stock, stock_qty, discountable, sort_order, created_at, updated_at, cost, image_key, allergens, tab_id)
-             VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO products (id, shop_id, name, price, description, sale_mode, status, manual_sold_out, track_stock, stock_qty, discountable, sort_order, created_at, updated_at, cost, image_key, allergens, allergens_ext, tab_id)
+             VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
-          .bind(id, shopId, b.name, b.price, b.description ?? null, b.saleMode, b.trackStock ? 1 : 0, qty, b.discountable ? 1 : 0, b.sortOrder, now, now, b.cost ?? null, b.imageKey ?? null, allergensToBits(b.allergens ?? []), b.tabId ?? null),
+          .bind(id, shopId, b.name, b.price, b.description ?? null, b.saleMode, b.trackStock ? 1 : 0, qty, b.discountable ? 1 : 0, b.sortOrder, now, now, b.cost ?? null, b.imageKey ?? null, splitAllergenBits(allergensToBits(b.allergens ?? [])).base, splitAllergenBits(allergensToBits(b.allergens ?? [])).ext, b.tabId ?? null),
         ...[...new Set(b.tagIds)].map((t) => db.prepare("INSERT INTO product_tags (product_id, tag_id) VALUES (?, ?)").bind(id, t)),
         ...(qty && qty > 0
           ? [
@@ -284,7 +284,7 @@ export const catalogRoutes = new Hono<AppEnv>()
       const b = c.req.valid("json");
       const db = c.env.DB;
       const cur = await db
-        .prepare("SELECT name, price, description, sale_mode, status, discountable, sort_order, cost, image_key, allergens, tab_id FROM products WHERE id = ? AND shop_id = ?")
+        .prepare("SELECT name, price, description, sale_mode, status, discountable, sort_order, cost, image_key, (allergens | (allergens_ext << 7)) AS allergens, tab_id FROM products WHERE id = ? AND shop_id = ?")
         .bind(productId, shopId)
         .first<{ name: string; price: number | null; description: string | null; sale_mode: string; status: string; discountable: number; sort_order: number; cost: number | null; image_key: string | null; allergens: number; tab_id: string | null }>();
       if (!cur) throw notFound("商品が見つかりません");
@@ -308,9 +308,9 @@ export const catalogRoutes = new Hono<AppEnv>()
       await db.batch([
         db
           .prepare(
-            `UPDATE products SET name = ?, price = ?, description = ?, sale_mode = ?, status = ?, discountable = ?, sort_order = ?, cost = ?, image_key = ?, allergens = ?, tab_id = ?, updated_at = ? WHERE id = ? AND shop_id = ?`,
+            `UPDATE products SET name = ?, price = ?, description = ?, sale_mode = ?, status = ?, discountable = ?, sort_order = ?, cost = ?, image_key = ?, allergens = ?, allergens_ext = ?, tab_id = ?, updated_at = ? WHERE id = ? AND shop_id = ?`,
           )
-          .bind(next.name, next.price, next.description, next.saleMode, next.status, next.discountable ? 1 : 0, next.sortOrder, next.cost, next.imageKey, next.allergens, next.tabId, Date.now(), productId, shopId),
+          .bind(next.name, next.price, next.description, next.saleMode, next.status, next.discountable ? 1 : 0, next.sortOrder, next.cost, next.imageKey, splitAllergenBits(next.allergens).base, splitAllergenBits(next.allergens).ext, next.tabId, Date.now(), productId, shopId),
         ...(b.tagIds
           ? [
               db.prepare("DELETE FROM product_tags WHERE product_id = ?").bind(productId),
