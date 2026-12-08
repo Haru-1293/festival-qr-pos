@@ -5,6 +5,7 @@ import type { AppEnv } from "../env";
 import { auditStmtIfExists } from "../lib/audit";
 import { badRequest, conflict, forbidden, notFound } from "../lib/errors";
 import { orderNo } from "../lib/order";
+import { notifyOrderReady } from "../lib/webpush";
 import { callLabelSql, isCallNoActive } from "../lib/callno";
 import { normalizeCallTag, splitCallTag } from "@shared/callTag";
 import { auditStmtIfExists as auditIfExists } from "../lib/audit";
@@ -76,6 +77,8 @@ export const orderRoutes = new Hono<AppEnv>()
       ),
     ]);
     if ((res[0].meta.changes ?? 0) === 0) throw notFound("注文が見つかりません");
+    // 「提供可能」にしたら、お客様の端末へ通知(応答は待たない)
+    if (status === "READY") c.executionCtx.waitUntil(notifyOrderReady(c.env, shopId, orderId, new URL(c.req.url).origin));
     return c.json({ ok: true });
   })
   // 呼び出し番号(番号札)の付け替え。入力の間違いや、番号札の取り違えの直しに使う。受け渡し済みは変えられない

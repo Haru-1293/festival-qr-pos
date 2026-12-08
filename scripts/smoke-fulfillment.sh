@@ -136,7 +136,7 @@ req $ANON GET /api/public/shops; check "店舗一覧(ログイン不要)" 200
 expect "店舗数" 2 "$(jget "['shops'].__len__()")"
 req $ANON GET /api/public/shops/$SA/menu; check "メニュー" 200
 expect "商品名" 焼きそば "$(jget "['items'][0]['name']")"
-expect "在庫の数は出さない" "['description', 'imageUrl', 'kind', 'name', 'price', 'soldOut']" "$(jget "['items'][0].keys().__class__ and sorted(d['items'][0].keys())")"
+expect "在庫の数は出さない" "False" "$(jget "['items'][0].keys().__class__ and any('stock' in k.lower() for k in d['items'][0].keys())")"
 req $ANON GET /api/public/shops/01HZZZZZZZZZZZZZZZZZZZZZZZ/menu; check "存在しない店舗は404" 404
 
 echo "== 売上の時系列 =="

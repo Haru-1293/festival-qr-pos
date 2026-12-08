@@ -20,6 +20,7 @@ import { posRoutes } from "./routes/pos";
 import { discountRoutes, shopCouponRoutes } from "./routes/discounts";
 import { reportRoutes } from "./routes/reports";
 import { orderRoutes } from "./routes/orders";
+import { pushRoutes } from "./routes/push";
 import { publicRoutes } from "./routes/public";
 import { emergencyStop } from "./lib/emergency";
 import { refundRoutes } from "./routes/refunds";
@@ -70,6 +71,7 @@ const api = new Hono<AppEnv>()
   .route("/shop-coupons", shopCouponRoutes)
   .route("/reports", reportRoutes)
   .route("/orders", orderRoutes)
+  .route("/push", pushRoutes)
   .route("/public", publicRoutes)
   .get("/health", (c) => c.json({ ok: true, time: Date.now() }));
 

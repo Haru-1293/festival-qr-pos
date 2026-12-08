@@ -231,6 +231,14 @@ export function ShopSettings({ shopId }: { shopId: string }) {
                 disabled={!opts.orderTracking}
                 onChange={(v) => update({ ...opts, callBoard: v })}
               />
+              <Row
+                id="opt-push"
+                title="呼び出しをスマホに通知する"
+                desc="「提供可能」にしたとき、通知をオンにしているお客様のスマホへプッシュ通知を送ります(お客様のマイページで通知をオンにする必要があります)"
+                checked={opts.push}
+                disabled={!opts.orderTracking}
+                onChange={(v) => update({ ...opts, push: v })}
+              />
             </>
           )}
           <ErrorText message={save.error} />

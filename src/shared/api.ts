@@ -774,6 +774,8 @@ export interface ShopOptions {
   orderTracking: boolean;
   callBoard: boolean;
   callMode: CallMode;
+  /** 呼び出し(提供可能)にしたとき、お客様のスマホへプッシュ通知を送る */
+  push: boolean;
 }
 
 /** お客様の「受け取り待ち」の注文(スマホで呼び出し番号を見る用。受け渡しが済むまで) */

@@ -2,6 +2,7 @@ import { AccountDeleteCard } from "@/components/AccountDeleteCard";
 import { ActiveOrdersCard } from "@/components/ActiveOrdersCard";
 import { HistoryCard } from "@/components/HistoryCard";
 import { PasswordChangeCard } from "@/components/PasswordChangeCard";
+import { PushNotifyCard } from "@/components/PushNotifyCard";
 import { PayQrCard } from "@/components/PayQrCard";
 import { Page } from "@/components/layout/ConsoleLayout";
 import { Badge } from "@/components/ui/badge";
@@ -46,6 +47,7 @@ export function CustomerHome() {
           <CardContent className="text-sm text-muted-foreground">{settings.currency.description}</CardContent>
         </Card>
         <ActiveOrdersCard />
+        <PushNotifyCard />
         <PayQrCard disabled={w?.status !== "ACTIVE" || expired} />
       </div>
     </Page>

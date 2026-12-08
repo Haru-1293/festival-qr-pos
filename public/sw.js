@@ -6,7 +6,7 @@
  * - アイコン・マニフェストなど: 表示は即座にキャッシュから、裏で更新
  * 画面の仕組みを変えたら CACHE_VERSION を上げる。
  */
-const CACHE_VERSION = "v1";
+const CACHE_VERSION = "v2";
 const SHELL = `festival-shell-${CACHE_VERSION}`;
 const ASSETS = `festival-assets-${CACHE_VERSION}`;
 const PRECACHE = ["/", "/manifest.webmanifest", "/favicon.svg", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"];
@@ -74,6 +74,40 @@ self.addEventListener("fetch", (event) => {
         })
         .catch(() => hit);
       return hit ?? fresh;
+    }),
+  );
+});
+
+// プッシュ通知(呼び出しのお知らせ)。本文は { title, body, url, tag }
+self.addEventListener("push", (event) => {
+  let d = {};
+  try {
+    d = event.data ? event.data.json() : {};
+  } catch {
+    d = {};
+  }
+  event.waitUntil(
+    self.registration.showNotification(d.title || "学祭ペイ", {
+      body: d.body || "ご注文の商品ができあがりました",
+      tag: d.tag || "order-ready",
+      renotify: true,
+      icon: "/icon-192.png",
+      badge: "/icon-192.png",
+      requireInteraction: true,
+      data: { url: d.url || "/my" },
+    }),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const target = new URL((event.notification.data && event.notification.data.url) || "/my", self.location.origin).href;
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+      for (const w of list) {
+        if ("focus" in w) return w.navigate(target).then((x) => (x || w).focus()).catch(() => w.focus());
+      }
+      return self.clients.openWindow(target);
     }),
   );
 });

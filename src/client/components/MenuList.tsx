@@ -25,11 +25,21 @@ export function isAllergenSafe(it: PublicMenuItem, avoid: readonly AllergenKey[]
   return !hits(it.allergens, avoid);
 }
 
-function Thumb({ url, size, className }: { url: string | null; size: number; className?: string }) {
-  return url ? (
-    <img src={url} alt="" width={size} height={size} loading="lazy" decoding="async" className={cn("shrink-0 rounded-xl bg-muted object-cover", className)} style={{ width: size, height: size }} />
+function Thumb({ url, size, className, soldOut }: { url: string | null; size: number; className?: string; soldOut?: boolean }) {
+  const img = url ? (
+    <img src={url} alt="" width={size} height={size} loading="lazy" decoding="async" className={cn("shrink-0 rounded-xl bg-muted object-cover", soldOut && "grayscale", className)} style={{ width: size, height: size }} />
   ) : (
     <span className={cn("shrink-0 rounded-xl bg-muted", className)} style={{ width: size, height: size }} aria-hidden />
+  );
+  if (!soldOut) return img;
+  // 売り切れ: 写真を白黒にして暗くし、真ん中に「売り切れ」を重ねる(ぱっと見で分かる。名前と価格はそのまま読める)
+  return (
+    <span className="relative inline-block shrink-0" style={{ width: size, height: size }}>
+      {img}
+      <span className="absolute inset-0 flex items-center justify-center rounded-xl bg-black/55 text-center font-extrabold leading-tight text-white" style={{ fontSize: Math.max(11, Math.round(size / 5.5)) }}>
+        売り切れ
+      </span>
+    </span>
   );
 }
 
@@ -101,10 +111,10 @@ export function MenuList({ items, tabs = [], money, cart }: { items: PublicMenuI
       {items.length > 0 && shown.length === 0 && <p className="text-sm text-muted-foreground">選んだアレルギーを避けられるメニューはありません</p>}
       <ul className="grid gap-2.5 sm:grid-cols-2">
         {shown.map((it, i) => (
-          <li key={i} className={cn("flex items-start gap-3 rounded-xl bg-card p-2.5 shadow-sm", it.soldOut && "opacity-60")}>
-            <Thumb url={it.imageUrl} size={64} />
+          <li key={i} className={cn("flex items-start gap-3 rounded-xl p-2.5 shadow-sm", it.soldOut ? "bg-muted ring-1 ring-border" : "bg-card")}>
+            <Thumb url={it.imageUrl} size={64} soldOut={it.soldOut} />
             <div className="min-w-0 flex-1 text-sm">
-              <button type="button" className="text-left font-bold text-primary underline-offset-2 hover:underline" onClick={() => setOpen(it)}>
+              <button type="button" className={cn("text-left font-bold underline-offset-2 hover:underline", it.soldOut ? "text-foreground/70" : "text-primary")} onClick={() => setOpen(it)}>
                 {it.name}
               </button>
               <span className="ml-1.5 inline-flex gap-1 align-middle">
@@ -114,7 +124,7 @@ export function MenuList({ items, tabs = [], money, cart }: { items: PublicMenuI
               {it.kind === "SET" ? <SetSummary segments={it.segments ?? []} /> : <AllergenIcons keys={it.allergens} className="mt-1 block" />}
               {cart && <AddToCartButton it={it} mc={cart} onPickSet={setPicking} />}
             </div>
-            <p className="shrink-0 whitespace-nowrap font-bold">{it.price === null ? "" : money(it.price)}</p>
+            <p className={cn("shrink-0 whitespace-nowrap font-bold", it.soldOut && "text-foreground/70")}>{it.price === null ? "" : money(it.price)}</p>
           </li>
         ))}
       </ul>
@@ -155,7 +165,7 @@ function ItemDialog({ item, money, avoid, onClose }: { item: PublicMenuItem | nu
           {item && (
             <>
               <div className="flex items-start gap-3 pr-8">
-                {item.imageUrl && <img src={item.imageUrl} alt="" width={112} height={112} className="size-28 shrink-0 rounded-xl bg-muted object-cover" />}
+                {item.imageUrl && <Thumb url={item.imageUrl} size={112} soldOut={item.soldOut} />}
                 <div className="min-w-0">
                   <DialogTitle className="break-words text-lg">{item.name}</DialogTitle>
                   <p className="mt-0.5 text-base font-bold">
@@ -191,9 +201,9 @@ function ItemDialog({ item, money, avoid, onClose }: { item: PublicMenuItem | nu
                                 <button
                                   type="button"
                                   onClick={() => setTile(x)}
-                                  className={cn("flex h-full w-full flex-col items-start gap-1 rounded-xl border-2 border-border bg-card p-2 text-left text-sm font-semibold hover:bg-accent", (x.soldOut || bad) && "opacity-60")}
+                                  className={cn("flex h-full w-full flex-col items-start gap-1 rounded-xl border-2 border-border bg-card p-2 text-left text-sm font-semibold hover:bg-accent", x.soldOut && "border-dashed bg-muted", bad && "opacity-60")}
                                 >
-                                  {x.imageUrl && <img src={x.imageUrl} alt="" width={64} height={64} loading="lazy" className="size-16 rounded-lg bg-muted object-cover" />}
+                                  {x.imageUrl && <Thumb url={x.imageUrl} size={64} soldOut={x.soldOut} className="rounded-lg" />}
                                   <span className="break-words">{x.name}</span>
                                   {x.surcharge > 0 && <span className="text-xs font-bold">+{money(x.surcharge)}</span>}
                                   {x.surcharge < 0 && <PriceDelta amount={x.surcharge} money={money} />}
@@ -215,7 +225,7 @@ function ItemDialog({ item, money, avoid, onClose }: { item: PublicMenuItem | nu
           {tile && (
             <>
               <div className="flex items-start gap-3 pr-8">
-                {tile.imageUrl && <img src={tile.imageUrl} alt="" width={96} height={96} className="size-24 shrink-0 rounded-xl bg-muted object-cover" />}
+                {tile.imageUrl && <Thumb url={tile.imageUrl} size={96} soldOut={tile.soldOut} />}
                 <div className="min-w-0">
                   <DialogTitle className="break-words text-lg">{tile.name}</DialogTitle>
                   {tile.surcharge > 0 && <p className="mt-0.5 text-sm font-bold">+{money(tile.surcharge)}</p>}

@@ -8,6 +8,8 @@ export interface Bindings {
   SETUP_TOKEN?: string;
   /** 物理カードPINのハッシュに混ぜる秘密値 */
   PIN_PEPPER?: string;
+  /** 試験用: 1 のとき、プッシュ通知の送信先に http のURLも許す */
+  PUSH_ALLOW_INSECURE?: string;
   /** PBKDF2 の反復回数(任意。既定 10000。有料プランなら最大 100000) */
   PBKDF2_ITERATIONS?: string;
   /**
