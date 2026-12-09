@@ -128,21 +128,39 @@ function AnalyticsCard() {
 }
 
 /** 画像のキャッシュ時間(秒)の入力カード。0で覚えさせない */
+type CacheUnit = "60" | "3600" | "86400";
+const CACHE_UNITS: { v: CacheUnit; label: string }[] = [
+  { v: "60", label: "分" },
+  { v: "3600", label: "時間" },
+  { v: "86400", label: "日" },
+];
+/** 秒を、割り切れる大きい単位で表す(3日以上は日、1時間以上は時間、それ以外は分。48時間は「48時間」のまま)。0 は「分」 */
+function splitCache(seconds: number): { value: string; unit: CacheUnit } {
+  const unit: CacheUnit = seconds >= 3 * 86400 && seconds % 86400 === 0 ? "86400" : seconds > 0 && seconds % 3600 === 0 ? "3600" : "60";
+  return { value: String(Math.round(seconds / Number(unit))), unit };
+}
+const cacheLabel = (seconds: number): string => {
+  if (seconds === 0) return "覚えさせない";
+  const { value, unit } = splitCache(seconds);
+  return `${value}${CACHE_UNITS.find((u) => u.v === unit)!.label}`;
+};
+
+/** 画像のキャッシュ時間の入力カード。単位は分・時間・日から選ぶ。0で覚えさせない */
 function CacheSecondsCard({ path, title, description, fallbackSeconds }: { path: string; title: string; description: string; fallbackSeconds: number }) {
-  const initUnit = fallbackSeconds % 3600 === 0 ? "3600" : "60";
-  const [value, setValue] = useState(String(fallbackSeconds / Number(initUnit)));
-  const [unit, setUnit] = useState<"60" | "3600" | "1">(initUnit);
+  const init = splitCache(fallbackSeconds);
+  const [value, setValue] = useState(init.value);
+  const [unit, setUnit] = useState<CacheUnit>(init.unit);
   const [note, setNote] = useState<string | null>(null);
   const act = useAction();
   useEffect(() => {
     api<{ seconds: number }>(path)
       .then((r) => {
-        const u = r.seconds > 0 && r.seconds % 3600 === 0 ? "3600" : r.seconds > 0 && r.seconds % 60 === 0 ? "60" : r.seconds > 0 ? "1" : "3600";
-        setUnit(u);
-        setValue(String(r.seconds / Number(u)));
+        const x = splitCache(r.seconds);
+        setUnit(x.unit);
+        setValue(x.value);
       })
       .catch(() => undefined);
-  }, []);
+  }, [path]);
   const seconds = Number(value || "0") * Number(unit);
   return (
     <Card>
@@ -157,28 +175,41 @@ function CacheSecondsCard({ path, title, description, fallbackSeconds }: { path:
             e.preventDefault();
             void act.run(async () => {
               await api(path, { method: "PUT", body: { seconds } });
-              setNote("保存しました(反映まで最大30秒ほどかかります)");
+              setNote(`保存しました: ${cacheLabel(seconds)}(反映まで最大30秒ほどかかります)`);
             });
           }}
         >
           <Input className="w-28" inputMode="numeric" value={value} onChange={(e) => setValue(e.target.value.replace(/\D/g, ""))} aria-label="キャッシュ時間" />
-          <Select value={unit} onValueChange={(v) => setUnit(v as "60" | "3600" | "1")}>
+          <Select value={unit} onValueChange={(v) => setUnit(v as CacheUnit)}>
             <SelectTrigger className="h-10 w-24" aria-label="単位">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="1">秒</SelectItem>
-              <SelectItem value="60">分</SelectItem>
-              <SelectItem value="3600">時間</SelectItem>
+              {CACHE_UNITS.map((u) => (
+                <SelectItem key={u.v} value={u.v}>
+                  {u.label}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
           <Button type="submit" disabled={act.pending}>
             保存
           </Button>
-          <Button type="button" variant="ghost" onClick={() => { setUnit("3600"); setValue("1"); }}>
-            既定(1時間)に戻す
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => {
+              const x = splitCache(fallbackSeconds);
+              setUnit(x.unit);
+              setValue(x.value);
+            }}
+          >
+            既定({cacheLabel(fallbackSeconds)})に戻す
           </Button>
         </form>
+        <p className="mt-2 text-xs text-muted-foreground">
+          現在の入力: {cacheLabel(seconds)}(上限は1年=365日)
+        </p>
         <ErrorText message={act.error} />
         {note && <p className="mt-2 text-sm font-medium text-secondary-foreground">{note}</p>}
       </CardContent>
