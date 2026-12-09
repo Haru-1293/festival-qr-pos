@@ -29,6 +29,7 @@ import {
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { lazyRetry } from "@/lib/lazyRetry";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
+import { loadAnalytics, trackPageView } from "@/lib/analytics";
 import { BrowserRouter, Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { PageSkeleton } from "@/components/ui/skeleton";
@@ -199,12 +200,28 @@ function PrefetchScreens() {
   return null;
 }
 
+/** GA4 / GTM(管理者が設定したときだけ)。お客様向けの画面の移動を計測する */
+function Analytics() {
+  const { pathname } = useLocation();
+  const { settings } = useAuth();
+  const { ga4Id, gtmId } = settings.analytics;
+  useEffect(() => {
+    const ids = { ga4Id, gtmId };
+    loadAnalytics(ids, pathname);
+    // タイトルが画面に合うのを待ってから送る
+    const t = window.setTimeout(() => trackPageView(ids, pathname), 300);
+    return () => window.clearTimeout(t);
+  }, [pathname, ga4Id, gtmId]);
+  return null;
+}
+
 export default function App() {
   return (
     <AuthProvider>
       <ConfirmProvider>
         <BrowserRouter>
           <ScrollToTop />
+          <Analytics />
           <PrefetchScreens />
           <OfflineBanner />
           <ErrorBoundary>

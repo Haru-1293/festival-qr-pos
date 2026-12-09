@@ -68,6 +68,65 @@ function EmergencyCard() {
   );
 }
 
+/** アクセス解析(GA4 / Google タグ マネージャー)のID。空欄で無効 */
+function AnalyticsCard() {
+  const { refresh } = useAuth();
+  const [ga4, setGa4] = useState("");
+  const [gtm, setGtm] = useState("");
+  const [note, setNote] = useState<string | null>(null);
+  const act = useAction();
+  useEffect(() => {
+    api<{ ga4Id: string | null; gtmId: string | null }>("/admin/settings/analytics")
+      .then((r) => {
+        setGa4(r.ga4Id ?? "");
+        setGtm(r.gtmId ?? "");
+      })
+      .catch(() => undefined);
+  }, []);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>アクセス解析(GA4・タグ マネージャー)</CardTitle>
+        <CardDescription>
+          IDを入れると、お客様向けの画面(トップ・店舗とメニュー・ログイン・マイページ・呼び出し状況)の閲覧を計測します。運営・店舗・店員・受付の画面と、パスワード再設定の画面は計測しません。送るのは画面のパスだけで、URLの「?」以降や、氏名・残高・注文の中身は送りません。空欄にすると使いません。
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form
+          className="flex flex-col gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void act.run(async () => {
+              const r = await api<{ ga4Id: string | null; gtmId: string | null }>("/admin/settings/analytics", { method: "PUT", body: { ga4Id: ga4.trim(), gtmId: gtm.trim() } });
+              setGa4(r.ga4Id ?? "");
+              setGtm(r.gtmId ?? "");
+              await refresh();
+              setNote("保存しました。開いている画面は、読み込み直すと反映されます");
+            });
+          }}
+        >
+          <Field label="GA4の測定ID" hint="G- で始まります(例: G-ABC123DEF4)。Google アナリティクスの「データストリーム」にあります">
+            <Input value={ga4} onChange={(e) => setGa4(e.target.value)} placeholder="G-XXXXXXXXXX" autoCapitalize="characters" autoComplete="off" spellCheck={false} />
+          </Field>
+          <Field label="Google タグ マネージャーのコンテナID" hint="GTM- で始まります(例: GTM-ABC1234)。GA4のタグをGTMの中で管理するときはこちらだけにして、GA4の測定IDは空欄にしてください(二重に計測されます)">
+            <Input value={gtm} onChange={(e) => setGtm(e.target.value)} placeholder="GTM-XXXXXXX" autoCapitalize="characters" autoComplete="off" spellCheck={false} />
+          </Field>
+          <p className="text-xs text-muted-foreground">
+            GTMの中に、Google以外のサービスのタグ(広告・チャットなど)を入れる場合は、セキュリティ設定(CSP)でその送信先を許可する必要があります。外部へ利用状況を送るので、プライバシーポリシーにも書いてください(「利用規約・プライバシー」の画面で編集できます)。
+          </p>
+          <div className="flex items-center gap-3">
+            <Button type="submit" disabled={act.pending}>
+              保存
+            </Button>
+            {note && <span className="text-sm text-muted-foreground">{note}</span>}
+          </div>
+          <ErrorText message={act.error} />
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
+
 /** メニュー画像などのキャッシュ時間。既定1時間、0で覚えさせない */
 function ImageCacheCard() {
   const [value, setValue] = useState("3600");
@@ -499,6 +558,7 @@ export function AdminSettings() {
     <div className="flex flex-col gap-4">
       <EmergencyCard />
       <ImageCacheCard />
+      <AnalyticsCard />
       <LoginLimitCard />
       <ResetTtlCard />
       <ShopImageSizeCard />

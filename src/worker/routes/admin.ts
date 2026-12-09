@@ -2,6 +2,7 @@ import { vaultSecret } from "../lib/vault";
 import { zv as zValidator } from "../lib/validate";
 import { Hono } from "hono";
 import { z } from "zod";
+import { GA4_ID_RE, GTM_ID_RE } from "@shared/analytics";
 import type { ShopGroupDto, ExpiryPolicy, ReceptionQrIssued, ShopDto } from "@shared/api";
 import { DEFAULT_CURRENCY } from "@shared/currency";
 import { ROLES, SHOP_STATUSES } from "@shared/roles";
@@ -14,7 +15,7 @@ import { getExpiryPolicy, validatePolicy } from "../lib/expiry";
 import { newId } from "../lib/ids";
 import { listPlaces } from "../lib/places";
 import { historyStmt } from "../lib/shopname";
-import { DEFAULT_IMAGE_CACHE_SECONDS, MAX_IMAGE_CACHE_SECONDS, MAX_LOGIN_LIMIT_ATTEMPTS, MAX_LOGIN_LIMIT_WINDOW, MAX_RESET_TTL_MINUTES, SETTING_KEYS, getShopImageSize, getCartOrderEnabled, getTheme, getResetTtlMinutes, getLoginLimit, getCurrency, getImageCacheSeconds, getOperations, resetImageCacheMemo, setSettingStmt } from "../lib/settings";
+import { DEFAULT_IMAGE_CACHE_SECONDS, MAX_IMAGE_CACHE_SECONDS, MAX_LOGIN_LIMIT_ATTEMPTS, MAX_LOGIN_LIMIT_WINDOW, MAX_RESET_TTL_MINUTES, SETTING_KEYS, getShopImageSize, getCartOrderEnabled, getTheme, getResetTtlMinutes, getLoginLimit, getAnalytics, getCurrency, getImageCacheSeconds, getOperations, resetImageCacheMemo, setSettingStmt } from "../lib/settings";
 import { collectLoginQrs, readLoginQr, buildReceptionQrIssue, createStaffUser, getUserBasic, isUniqueViolation, listUsers } from "../lib/users";
 import { nicknameSchema, passwordSchema, staffLoginIdSchema } from "../lib/validation";
 import { BULK_EXECUTE_MAX, BULK_KINDS, BULK_VALIDATE_MAX, TEMPLATE_MAX_CHARS, bulkRowSchema, createBulkUser, loadShops, resolveTemplate, saveTemplate, validateBulk } from "../lib/bulkUsers";
@@ -514,6 +515,29 @@ export const adminRoutes = new Hono<AppEnv>()
     resetImageCacheMemo();
     return c.json({ seconds });
   })
+  // アクセス解析(GA4 / GTM)のID。空欄で無効
+  .get("/settings/analytics", async (c) => c.json(await getAnalytics(c.env.DB)))
+  .put(
+    "/settings/analytics",
+    zValidator(
+      "json",
+      z.object({
+        ga4Id: z.string().trim().toUpperCase().refine((v) => v === "" || GA4_ID_RE.test(v), "GA4の測定IDは G- で始まる形式です(例: G-ABC123DEF4)").nullable(),
+        gtmId: z.string().trim().toUpperCase().refine((v) => v === "" || GTM_ID_RE.test(v), "タグ マネージャーのIDは GTM- で始まる形式です(例: GTM-ABC1234)").nullable(),
+      }),
+    ),
+    async (c) => {
+      const auth = requireAuth(c);
+      const b = c.req.valid("json");
+      const next = { ga4Id: b.ga4Id || null, gtmId: b.gtmId || null };
+      const before = await getAnalytics(c.env.DB);
+      await c.env.DB.batch([
+        setSettingStmt(c.env.DB, SETTING_KEYS.analytics, next, auth.userId),
+        auditStmt(c.env.DB, { actor: auth, action: "settings.analytics", targetType: "settings", targetId: SETTING_KEYS.analytics, before, after: next }),
+      ]);
+      return c.json(next);
+    },
+  )
   // 顧客ログインの試行回数の制限(cookie ごと)。回数0で制限なし
   .get("/settings/login-limit", async (c) => c.json(await getLoginLimit(c.env.DB)))
   .put(

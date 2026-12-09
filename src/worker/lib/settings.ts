@@ -1,4 +1,5 @@
 import type { ClosingMode, OperationSettings } from "@shared/api";
+import { DEFAULT_ANALYTICS, GA4_ID_RE, GTM_ID_RE, type AnalyticsSettings } from "@shared/analytics";
 import { DEFAULT_CURRENCY, type CurrencySettings } from "@shared/currency";
 
 export const SETTING_KEYS = {
@@ -15,6 +16,7 @@ export const SETTING_KEYS = {
   theme: "ui.theme",
   cartOrder: "orders.cart_qr_enabled",
   publicBaseUrl: "mail.public_base_url",
+  analytics: "analytics.ids",
 } as const;
 
 export const DEFAULT_OPERATIONS: OperationSettings = { closingMode: "DAY", qrTtlSeconds: 300, paymentSessionSeconds: 300 };
@@ -120,4 +122,10 @@ export async function getTheme(db: D1Database): Promise<ThemeSetting> {
   const v = await getSetting<Partial<ThemeSetting>>(db, SETTING_KEYS.theme, DEFAULT_THEME);
   const color = typeof v?.color === "string" && /^#[0-9a-f]{6}$/.test(v.color) ? v.color : DEFAULT_THEME.color;
   return { color, text: v?.text === "BLACK" ? "BLACK" : "WHITE" };
+}
+
+/** GA4 / GTM のID。形式が合わない値は使わない(保存時にも検査する) */
+export async function getAnalytics(db: D1Database): Promise<AnalyticsSettings> {
+  const v = await getSetting<Partial<AnalyticsSettings>>(db, SETTING_KEYS.analytics, DEFAULT_ANALYTICS);
+  return { ga4Id: typeof v.ga4Id === "string" && GA4_ID_RE.test(v.ga4Id) ? v.ga4Id : null, gtmId: typeof v.gtmId === "string" && GTM_ID_RE.test(v.gtmId) ? v.gtmId : null };
 }
