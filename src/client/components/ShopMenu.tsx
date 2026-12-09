@@ -38,7 +38,7 @@ export function ShopMenu({ shop, defaultOpen = false }: { shop: PublicShopDto; d
   return (
     <Card className="overflow-hidden">
       <div className="flex flex-wrap items-center">
-        <button className="flex min-w-[11rem] flex-1 basis-44 items-center gap-3 p-4 text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <button className="flex min-w-[15rem] flex-1 basis-60 items-center gap-3 p-4 text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
           {shop.imageUrl ? (
             <img src={shop.imageUrl} alt="" width={SHOP_IMAGE_CLASS.head[shop.imageSize].px} height={SHOP_IMAGE_CLASS.head[shop.imageSize].px} loading="lazy" className={cn("shrink-0 rounded-xl bg-muted object-cover", SHOP_IMAGE_CLASS.head[shop.imageSize].cls)} />
           ) : (
@@ -57,7 +57,7 @@ export function ShopMenu({ shop, defaultOpen = false }: { shop: PublicShopDto; d
           <ChevronDown className={cn("size-5 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} />
         </button>
         {shop.callBoard && (
-          <Button asChild variant="outline" size="sm" className="my-2 ml-auto mr-3 shrink-0">
+          <Button asChild variant="outline" size="sm" className="mb-3 ml-4 mr-3 shrink-0 sm:my-2 sm:ml-auto">
             <Link to={`/board/${shop.code}`}>
               <Monitor className="!size-4" /> 呼び出し状況を見る
             </Link>
