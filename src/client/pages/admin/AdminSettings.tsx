@@ -127,14 +127,15 @@ function AnalyticsCard() {
   );
 }
 
-/** メニュー画像などのキャッシュ時間。既定1時間、0で覚えさせない */
-function ImageCacheCard() {
-  const [value, setValue] = useState("3600");
-  const [unit, setUnit] = useState<"60" | "3600" | "1">("3600");
+/** 画像のキャッシュ時間(秒)の入力カード。0で覚えさせない */
+function CacheSecondsCard({ path, title, description, fallbackSeconds }: { path: string; title: string; description: string; fallbackSeconds: number }) {
+  const initUnit = fallbackSeconds % 3600 === 0 ? "3600" : "60";
+  const [value, setValue] = useState(String(fallbackSeconds / Number(initUnit)));
+  const [unit, setUnit] = useState<"60" | "3600" | "1">(initUnit);
   const [note, setNote] = useState<string | null>(null);
   const act = useAction();
   useEffect(() => {
-    api<{ seconds: number }>("/admin/settings/image-cache")
+    api<{ seconds: number }>(path)
       .then((r) => {
         const u = r.seconds > 0 && r.seconds % 3600 === 0 ? "3600" : r.seconds > 0 && r.seconds % 60 === 0 ? "60" : r.seconds > 0 ? "1" : "3600";
         setUnit(u);
@@ -146,8 +147,8 @@ function ImageCacheCard() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>画像のキャッシュ時間</CardTitle>
-        <CardDescription>メニュー画像などを、お客様の端末とCloudflareに覚えさせておく時間です。長いほど読み込みが速く、通信も少なくなります。0にすると覚えさせません(毎回確認し、変わっていなければ送り直しません)。画像を差し替えるとファイル名が変わるので、長くしても古い画像は表示されません。既定は1時間です。</CardDescription>
+        <CardTitle>{title}</CardTitle>
+        <CardDescription>{description}</CardDescription>
       </CardHeader>
       <CardContent>
         <form
@@ -155,7 +156,7 @@ function ImageCacheCard() {
           onSubmit={(e) => {
             e.preventDefault();
             void act.run(async () => {
-              await api("/admin/settings/image-cache", { method: "PUT", body: { seconds } });
+              await api(path, { method: "PUT", body: { seconds } });
               setNote("保存しました(反映まで最大30秒ほどかかります)");
             });
           }}
@@ -182,6 +183,30 @@ function ImageCacheCard() {
         {note && <p className="mt-2 text-sm font-medium text-secondary-foreground">{note}</p>}
       </CardContent>
     </Card>
+  );
+}
+
+/** メニュー画像などのキャッシュ時間。既定1時間、0で覚えさせない */
+function ImageCacheCard() {
+  return (
+    <CacheSecondsCard
+      path="/admin/settings/image-cache"
+      title="画像のキャッシュ時間"
+      description="メニュー画像などを、お客様の端末とCloudflareに覚えさせておく時間です。長いほど読み込みが速く、通信も少なくなります。0にすると覚えさせません(毎回確認し、変わっていなければ送り直しません)。画像を差し替えるとファイル名が変わるので、長くしても古い画像は表示されません。既定は1時間です。"
+      fallbackSeconds={3600}
+    />
+  );
+}
+
+/** アレルゲン画像のキャッシュ時間。既定48時間 */
+function AllergenImageCacheCard() {
+  return (
+    <CacheSecondsCard
+      path="/admin/settings/allergen-image-cache"
+      title="アレルゲン画像のキャッシュ時間"
+      description="アレルゲンのロゴ画像を、お客様の端末とCloudflareに覚えさせておく時間です。既定は48時間です。画像のファイル名は変わらないため、画像を差し替えたあとは、この時間のあいだ古い画像が見えることがあります(急ぐときは短くするか、0にしてください)。0にすると毎回確認します(変わっていなければ送り直しません)。"
+      fallbackSeconds={172800}
+    />
   );
 }
 
@@ -558,6 +583,7 @@ export function AdminSettings() {
     <div className="flex flex-col gap-4">
       <EmergencyCard />
       <ImageCacheCard />
+      <AllergenImageCacheCard />
       <AnalyticsCard />
       <LoginLimitCard />
       <ResetTtlCard />

@@ -1,10 +1,10 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { ALLERGENS, ALLERGEN_LABEL, type AllergenKey } from "@shared/allergens";
 import { cn } from "@/lib/utils";
 
-// src/client/assets/allergens/<key>.(png|webp|svg|jpg) があれば、組み込みのピクトグラムの代わりに使う
-const CUSTOM = import.meta.glob("../assets/allergens/*.{png,webp,svg,jpg,jpeg}", { eager: true, query: "?url", import: "default" }) as Record<string, string>;
-const customUrl = (key: AllergenKey): string | undefined => Object.entries(CUSTOM).find(([path]) => new RegExp(`/${key}\\.[a-z]+$`).test(path))?.[1];
+// 画像は Worker 経由(/api/public/allergen-images/<キー>.png)。覚えさせる時間は全体管理者の設定(既定48時間)。
+// 読めなかったキーは、以後その端末では組み込みのピクトグラムにする
+const imageUrl = (key: AllergenKey) => `/api/public/allergen-images/${key}.png`;
 
 const SHAPES: Partial<Record<AllergenKey, ReactNode>> = {
   egg: <path d="M12 3c-3.6 0-6.5 5.2-6.5 9.6A6.5 6.5 0 0 0 12 21a6.5 6.5 0 0 0 6.5-8.4C18.5 8.2 15.6 3 12 3z" />,
@@ -53,7 +53,8 @@ const SHAPES: Partial<Record<AllergenKey, ReactNode>> = {
 
 /** アレルゲンのロゴ。画像がなくても分かるよう、名前を読み上げ用・マウスを載せたとき用に付ける */
 export function AllergenIcon({ k, size = 24, className }: { k: AllergenKey; size?: number; className?: string }) {
-  const url = customUrl(k);
+  const [failed, setFailed] = useState(false);
+  const url = failed ? undefined : imageUrl(k);
   const label = ALLERGEN_LABEL[k];
   return (
     <span
@@ -64,7 +65,7 @@ export function AllergenIcon({ k, size = 24, className }: { k: AllergenKey; size
       style={{ width: size, height: size }}
     >
       {url ? (
-        <img src={url} alt="" width={size} height={size} className="size-full object-cover" />
+        <img src={url} alt="" width={size} height={size} className="size-full object-cover" onError={() => setFailed(true)} />
       ) : (
         <svg viewBox="0 0 24 24" width={size - 6} height={size - 6} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
           {SHAPES[k] ?? <circle cx="12" cy="12" r="7" />}

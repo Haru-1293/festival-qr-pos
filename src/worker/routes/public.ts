@@ -1,4 +1,4 @@
-import { bitsToAllergens } from "@shared/allergens";
+import { ALLERGENS, bitsToAllergens } from "@shared/allergens";
 import { Hono } from "hono";
 import { z } from "zod";
 import { menuImageCacheKey } from "../lib/menuImages";
@@ -6,7 +6,7 @@ import { loadSets } from "../lib/sets";
 import type { CallBoardDto, PublicMenuItem, PublicShopDto } from "@shared/api";
 import type { AppEnv } from "../env";
 import { notFound } from "../lib/errors";
-import { getImageCacheSeconds, getShopImageSize, imageCacheControl } from "../lib/settings";
+import { getAllergenImageCacheSeconds, getImageCacheSeconds, getShopImageSize, imageCacheControl } from "../lib/settings";
 import { MENU_IMAGE_KEY, menuImageUrl, readMenuImage } from "../lib/menuImages";
 import { zv as zValidator } from "../lib/validate";
 
@@ -91,6 +91,24 @@ export const publicRoutes = new Hono<AppEnv>()
     c.header("Cache-Control", "public, max-age=15");
     const { results: tabs } = await db.prepare("SELECT id, name FROM product_tabs WHERE shop_id = ? ORDER BY sort_order, created_at").bind(shopId).all<{ id: string; name: string }>();
     return c.json({ shopName: shop.display_name, items, tabs });
+  })
+  // アレルゲンの画像(公開。静的ファイルをキャッシュ時間つきで配る。時間は全体管理者の設定で、既定は48時間)
+  .get("/allergen-images/:key", zValidator("param", z.object({ key: z.string().regex(/^[a-z_]+\.png$/) })), async (c) => {
+    const { key } = c.req.valid("param");
+    if (!ALLERGENS.some((a) => `${a.key}.png` === key)) throw notFound("画像が見つかりません");
+    const asset = await c.env.ASSETS.fetch(new Request(new URL(`/allergens/${key}`, c.req.url)));
+    if (!asset.ok || !(asset.headers.get("content-type") ?? "").startsWith("image/")) throw notFound("画像が見つかりません");
+    const seconds = await getAllergenImageCacheSeconds(c.env.DB);
+    const etag = asset.headers.get("etag");
+    const headers = new Headers({
+      "cache-control": seconds > 0 ? `public, max-age=${seconds}` : "public, no-cache",
+      "content-type": asset.headers.get("content-type") ?? "image/png",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'",
+    });
+    if (etag) headers.set("etag", etag);
+    if (etag && c.req.header("if-none-match") === etag) return new Response(null, { status: 304, headers });
+    return new Response(asset.body, { status: 200, headers });
   })
   // メニュー画像(公開。キーは画像ごとに別で変わらないので、長くキャッシュする)
   .get("/menu-images/:key", zValidator("param", z.object({ key: z.string().regex(MENU_IMAGE_KEY) })), async (c) => {

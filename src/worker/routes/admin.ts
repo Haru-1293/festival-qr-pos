@@ -15,7 +15,7 @@ import { getExpiryPolicy, validatePolicy } from "../lib/expiry";
 import { newId } from "../lib/ids";
 import { listPlaces } from "../lib/places";
 import { historyStmt } from "../lib/shopname";
-import { DEFAULT_IMAGE_CACHE_SECONDS, MAX_IMAGE_CACHE_SECONDS, MAX_LOGIN_LIMIT_ATTEMPTS, MAX_LOGIN_LIMIT_WINDOW, MAX_RESET_TTL_MINUTES, SETTING_KEYS, getShopImageSize, getCartOrderEnabled, getTheme, getResetTtlMinutes, getLoginLimit, getAnalytics, getCurrency, getImageCacheSeconds, getOperations, resetImageCacheMemo, setSettingStmt } from "../lib/settings";
+import { DEFAULT_IMAGE_CACHE_SECONDS, MAX_IMAGE_CACHE_SECONDS, MAX_LOGIN_LIMIT_ATTEMPTS, MAX_LOGIN_LIMIT_WINDOW, MAX_RESET_TTL_MINUTES, SETTING_KEYS, getShopImageSize, getCartOrderEnabled, getTheme, getResetTtlMinutes, getLoginLimit, getAnalytics, getCurrency, getImageCacheSeconds, getOperations, resetImageCacheMemo, DEFAULT_ALLERGEN_IMAGE_CACHE_SECONDS, getAllergenImageCacheSeconds, resetAllergenImageCacheMemo, setSettingStmt } from "../lib/settings";
 import { collectLoginQrs, readLoginQr, buildReceptionQrIssue, createStaffUser, getUserBasic, isUniqueViolation, listUsers } from "../lib/users";
 import { nicknameSchema, passwordSchema, staffLoginIdSchema } from "../lib/validation";
 import { BULK_EXECUTE_MAX, BULK_KINDS, BULK_VALIDATE_MAX, TEMPLATE_MAX_CHARS, bulkRowSchema, createBulkUser, loadShops, resolveTemplate, saveTemplate, validateBulk } from "../lib/bulkUsers";
@@ -513,6 +513,19 @@ export const adminRoutes = new Hono<AppEnv>()
       auditStmt(c.env.DB, { actor: auth, action: "settings.image_cache", targetType: "settings", targetId: SETTING_KEYS.imageCacheSeconds, before: { seconds: before }, after: { seconds } }),
     ]);
     resetImageCacheMemo();
+    return c.json({ seconds });
+  })
+  // アレルゲン画像のキャッシュ時間(秒)。既定48時間、0で毎回確認
+  .get("/settings/allergen-image-cache", async (c) => c.json({ seconds: await getAllergenImageCacheSeconds(c.env.DB), defaultSeconds: DEFAULT_ALLERGEN_IMAGE_CACHE_SECONDS, maxSeconds: MAX_IMAGE_CACHE_SECONDS }))
+  .put("/settings/allergen-image-cache", zValidator("json", z.object({ seconds: z.number().int().min(0, "0秒以上にしてください").max(MAX_IMAGE_CACHE_SECONDS, "1年(31536000秒)以内にしてください") })), async (c) => {
+    const auth = requireAuth(c);
+    const { seconds } = c.req.valid("json");
+    const before = await getAllergenImageCacheSeconds(c.env.DB);
+    await c.env.DB.batch([
+      setSettingStmt(c.env.DB, SETTING_KEYS.allergenImageCacheSeconds, seconds, auth.userId),
+      auditStmt(c.env.DB, { actor: auth, action: "settings.allergen_image_cache", targetType: "settings", targetId: SETTING_KEYS.allergenImageCacheSeconds, before: { seconds: before }, after: { seconds } }),
+    ]);
+    resetAllergenImageCacheMemo();
     return c.json({ seconds });
   })
   // アクセス解析(GA4 / GTM)のID。空欄で無効

@@ -17,6 +17,7 @@ export const SETTING_KEYS = {
   cartOrder: "orders.cart_qr_enabled",
   publicBaseUrl: "mail.public_base_url",
   analytics: "analytics.ids",
+  allergenImageCacheSeconds: "images.allergen_cache_seconds",
 } as const;
 
 export const DEFAULT_OPERATIONS: OperationSettings = { closingMode: "DAY", qrTtlSeconds: 300, paymentSessionSeconds: 300 };
@@ -70,6 +71,20 @@ export async function getImageCacheSeconds(db: D1Database): Promise<number> {
 }
 export function resetImageCacheMemo() {
   imageCacheMemo = null;
+}
+
+/** アレルゲン画像のキャッシュ時間(秒)。既定は48時間。ファイル名が変わらないので、immutable にはしない */
+export const DEFAULT_ALLERGEN_IMAGE_CACHE_SECONDS = 172_800;
+let allergenCacheMemo: { value: number; at: number } | null = null;
+export async function getAllergenImageCacheSeconds(db: D1Database): Promise<number> {
+  if (allergenCacheMemo && Date.now() - allergenCacheMemo.at < 30_000) return allergenCacheMemo.value;
+  const v = await getSetting<number>(db, SETTING_KEYS.allergenImageCacheSeconds, DEFAULT_ALLERGEN_IMAGE_CACHE_SECONDS);
+  const value = Number.isInteger(v) && v >= 0 && v <= MAX_IMAGE_CACHE_SECONDS ? v : DEFAULT_ALLERGEN_IMAGE_CACHE_SECONDS;
+  allergenCacheMemo = { value, at: Date.now() };
+  return value;
+}
+export function resetAllergenImageCacheMemo() {
+  allergenCacheMemo = null;
 }
 
 /** 画像の Cache-Control。0なら毎回確認(ETag で変わっていなければ中身は送り直さない) */
