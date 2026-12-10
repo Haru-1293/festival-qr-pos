@@ -9,13 +9,15 @@ import { cn } from "@/lib/utils";
 interface Props {
   set: SetDto;
   onAdd: (picks: Record<string, string[]>, quantity: number) => void;
+  /** 渡すと「追加して、別の構成も選ぶ」ボタンが出る。押すと閉じずに、選び直しの状態(数量1)へ戻る */
+  onAddKeep?: (picks: Record<string, string[]>, quantity: number) => void;
   onClose: () => void;
   /** すでにカートにある分の商品ごとの個数(残数からその分を引いて見せる) */
   reserved?: Record<string, number>;
 }
 
 /** セットの内訳を選ぶ画面(下から出るシート)。必須の内訳がすべて選ばれるまで追加できない */
-export function SetPicker({ set, onAdd, onClose, reserved = {} }: Props) {
+export function SetPicker({ set, onAdd, onAddKeep, onClose, reserved = {} }: Props) {
   const { money } = useAuth();
   // 必須で、選べるものが1つだけの内訳は、押さなくても選ばれた状態にする(外せない)
   const locked = useMemo(() => {
@@ -28,6 +30,8 @@ export function SetPicker({ set, onAdd, onClose, reserved = {} }: Props) {
   }, [set]);
   const [picks, setPicks] = useState<Record<string, string[]>>(locked);
   const [qty, setQty] = useState(1);
+  /** 「追加して続ける」で、この画面から入れたセットの数 */
+  const [added, setAdded] = useState(0);
 
   const toggle = (segId: string, pid: string, count: number, dup: boolean) =>
     setPicks((cur) => {
@@ -144,9 +148,32 @@ export function SetPicker({ set, onAdd, onClose, reserved = {} }: Props) {
           {state.missing.length > 0 && touched && (
             <p className="text-xs font-semibold text-destructive">「{state.missing.join("」「")}」を選んでください</p>
           )}
-          <Button size="lg" disabled={!ok} onClick={() => onAdd(picks, qty)}>
-            カートに入れる
-          </Button>
+          {added > 0 && (
+            <p role="status" className="text-center text-xs font-semibold text-secondary-foreground">
+              この画面から{added}点を入れました。続けて別の構成を選べます
+            </p>
+          )}
+          <div className="flex flex-col gap-2 sm:flex-row-reverse">
+            <Button size="lg" className="sm:flex-1" disabled={!ok} onClick={() => onAdd(picks, qty)}>
+              {added > 0 ? "カートに入れて閉じる" : "カートに入れる"}
+            </Button>
+            {onAddKeep && (
+              <Button
+                size="lg"
+                variant="outline"
+                className="sm:flex-1"
+                disabled={!ok}
+                onClick={() => {
+                  onAddKeep(picks, qty);
+                  setAdded((n) => n + qty);
+                  setPicks(locked);
+                  setQty(1);
+                }}
+              >
+                追加して、別の構成も選ぶ
+              </Button>
+            )}
+          </div>
         </div>
       </div>
     </div>

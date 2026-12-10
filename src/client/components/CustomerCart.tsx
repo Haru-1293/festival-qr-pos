@@ -108,12 +108,17 @@ function CartBody({ shopId, mc }: { shopId: string; mc: MenuCart }) {
     });
 
   const lineName = (l: CartLine) => mc.byId.get(l.setId ?? l.productId ?? "")?.name ?? "(販売終了)";
-  const detail = (l: CartLine) =>
-    Object.values(l.picks ?? {})
-      .flat()
-      .map((pid) => mc.segItem.get(pid)?.name)
+  // 「フード: 焼きそば / ドリンク: コーラ」。同じセットの別の構成を見分けられるよう、内訳の名前も付ける
+  const detail = (l: CartLine) => {
+    const set = mc.byId.get(l.setId ?? "");
+    return (set?.segments ?? [])
+      .map((g) => {
+        const names = (l.picks?.[g.id] ?? []).map((pid) => mc.segItem.get(pid)?.name).filter(Boolean);
+        return names.length > 0 ? `${g.name}: ${names.join("・")}` : null;
+      })
       .filter(Boolean)
-      .join("・");
+      .join(" / ");
+  };
 
   if (mc.cart.length === 0) return <p className="py-4 text-center text-sm text-muted-foreground">カートは空です。メニューの「カートに入れる」から追加してください。</p>;
   return (

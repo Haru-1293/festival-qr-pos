@@ -136,6 +136,7 @@ export function MenuList({ items, tabs = [], money, cart }: { items: PublicMenuI
             cart.add({ setId: picking.id, picks }, qty);
             setPicking(null);
           }}
+          onAddKeep={(picks, qty) => cart.add({ setId: picking.id, picks }, qty)}
         />
       )}
       <ItemDialog item={open} money={money} avoid={avoid} onClose={() => setOpen(null)} />

@@ -314,6 +314,7 @@ export function PosCatalog({ shopId }: { shopId: string }) {
             add({ setId: picking.id, picks }, q);
             setPicking(null);
           }}
+          onAddKeep={(picks, q) => add({ setId: picking.id, picks }, q)}
         />
       )}
     </div>
