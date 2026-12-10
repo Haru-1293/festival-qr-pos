@@ -484,6 +484,9 @@ export function Checkout({ shopId, products, sets, cart, tagMode, onChange, onRe
                 <p className="text-sm">
                   {v.listUnit > v.unit && <span className="mr-1.5 text-xs text-muted-foreground line-through">{money(v.listUnit)}</span>}
                   <span className="font-bold">{money(v.unit)}</span>
+                  <span className="ml-2 text-xs text-muted-foreground">
+                    × {line.quantity} = 小計 <span className="text-sm font-bold text-foreground">{money(v.unit * line.quantity)}</span>
+                  </span>
                 </p>
                 {v.problem && <p className="text-xs font-semibold text-destructive">{v.problem}</p>}
               </div>

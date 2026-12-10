@@ -73,10 +73,10 @@ export function CartLauncher({ shopId, shopName, mc }: { shopId: string; shopNam
         </Button>
       </div>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-lg">
-          <DialogTitle>{shopName}のカート</DialogTitle>
+        <DialogContent className="flex max-h-[92dvh] max-w-lg flex-col">
+          <DialogTitle>ご注文内容 <span className="ml-1 text-sm font-medium text-muted-foreground">{shopName}</span></DialogTitle>
           <DialogDescription className="text-xs">
-            カートの中身をQRにして、レジで店員に見せてください。ここでは注文の確定やお支払いはされません。お支払いは、レジでお会計のときに行います。
+            内容を確かめて「注文内容をQRにする」を押し、レジで店員にQRを見せてください。ここでは注文の確定やお支払いはされません。お支払いは、レジでお会計のときに行います。
           </DialogDescription>
           {open && <CartBody shopId={shopId} mc={mc} />}
         </DialogContent>
@@ -107,47 +107,87 @@ function CartBody({ shopId, mc }: { shopId: string; mc: MenuCart }) {
       setNow(Date.now());
     });
 
-  const lineName = (l: CartLine) => mc.byId.get(l.setId ?? l.productId ?? "")?.name ?? "(販売終了)";
-  // 「フード: 焼きそば / ドリンク: コーラ」。同じセットの別の構成を見分けられるよう、内訳の名前も付ける
-  const detail = (l: CartLine) => {
-    const set = mc.byId.get(l.setId ?? "");
-    return (set?.segments ?? [])
-      .map((g) => {
-        const names = (l.picks?.[g.id] ?? []).map((pid) => mc.segItem.get(pid)?.name).filter(Boolean);
-        return names.length > 0 ? `${g.name}: ${names.join("・")}` : null;
-      })
-      .filter(Boolean)
-      .join(" / ");
-  };
+  const lineItem = (l: CartLine) => mc.byId.get(l.setId ?? l.productId ?? "");
+  const lineName = (l: CartLine) => lineItem(l)?.name ?? "(販売終了)";
+  // セットの内訳。1つの内訳ごとに1行(「フード: 焼きそば」「ドリンク: コーラ(+50pt)」)。同じセットの別構成を見分けられる
+  const options = (l: CartLine): string[] =>
+    (lineItem(l)?.segments ?? []).flatMap((g) => {
+      const names = (l.picks?.[g.id] ?? []).map((pid) => {
+        const x = mc.segItem.get(pid);
+        return x ? `${x.name}${x.surcharge !== 0 ? `(${x.surcharge > 0 ? "+" : "−"}${money(Math.abs(x.surcharge))})` : ""}` : null;
+      });
+      const ok = names.filter(Boolean);
+      return ok.length > 0 ? [`${g.name}: ${ok.join("・")}`] : [];
+    });
 
-  if (mc.cart.length === 0) return <p className="py-4 text-center text-sm text-muted-foreground">カートは空です。メニューの「カートに入れる」から追加してください。</p>;
+  if (mc.cart.length === 0)
+    return (
+      <div className="flex flex-col items-center gap-2 py-10 text-center text-muted-foreground">
+        <ShoppingCart className="size-10" />
+        <p className="text-sm">カートは空です。メニューの「カートに入れる」から追加してください。</p>
+      </div>
+    );
   return (
-    <div className="flex flex-col gap-3">
-      <ul className="flex flex-col divide-y divide-border">
-        {mc.cart.map((l) => (
-          <li key={l.key} className="flex items-center gap-2 py-2 text-sm">
-            <div className="min-w-0 flex-1">
-              <p className="break-words font-semibold">{lineName(l)}</p>
-              {detail(l) && <p className="break-words text-xs text-muted-foreground">{detail(l)}</p>}
-              <p className="text-xs text-muted-foreground">{money(mc.unit(l))}</p>
-            </div>
-            <Button size="icon" variant="outline" aria-label="1つ減らす" onClick={() => mc.change(l.key, -1)}>
-              <Minus />
-            </Button>
-            <span className="w-6 text-center font-bold tabular-nums">{l.quantity}</span>
-            <Button size="icon" variant="outline" aria-label="1つ増やす" onClick={() => mc.change(l.key, 1)}>
-              <Plus />
-            </Button>
-            <Button size="icon" variant="ghost" aria-label="カートから外す" onClick={() => mc.remove(l.key)}>
-              <Trash2 />
-            </Button>
-          </li>
-        ))}
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
+      <ul className="-mx-1 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-1 pb-1">
+        {mc.cart.map((l) => {
+          const it = lineItem(l);
+          const opts = options(l);
+          return (
+            <li key={l.key} className="flex gap-3 rounded-2xl border border-border bg-card p-3">
+              {it?.imageUrl ? (
+                <img src={it.imageUrl} alt="" width={64} height={64} loading="lazy" className="size-16 shrink-0 rounded-xl bg-muted object-cover" />
+              ) : (
+                <span className="flex size-16 shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground" aria-hidden>
+                  <ShoppingCart className="size-6" />
+                </span>
+              )}
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
+                <div className="flex items-start justify-between gap-2">
+                  <p className="min-w-0 break-words font-bold leading-snug">{lineName(l)}</p>
+                  <button type="button" className="-mr-1 -mt-1 shrink-0 rounded-full p-2 text-muted-foreground hover:bg-accent" aria-label={`${lineName(l)}をカートから外す`} onClick={() => mc.remove(l.key)}>
+                    <Trash2 className="size-4" />
+                  </button>
+                </div>
+                {opts.length > 0 && (
+                  <ul className="text-xs leading-relaxed text-muted-foreground">
+                    {opts.map((o) => (
+                      <li key={o} className="break-words">
+                        {o}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <p className="text-xs text-muted-foreground">単価 {money(mc.unit(l))}</p>
+                <div className="mt-1 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <Button size="icon" variant="outline" className="size-9 rounded-full" aria-label="1つ減らす" onClick={() => mc.change(l.key, -1)}>
+                      <Minus />
+                    </Button>
+                    <span className="w-8 text-center text-lg font-bold tabular-nums">{l.quantity}</span>
+                    <Button size="icon" variant="outline" className="size-9 rounded-full" aria-label="1つ増やす" onClick={() => mc.change(l.key, 1)}>
+                      <Plus />
+                    </Button>
+                  </div>
+                  <p className="text-right">
+                    <span className="mr-1 text-xs text-muted-foreground">小計</span>
+                    <span className="text-base font-extrabold tabular-nums">{money(mc.unit(l) * l.quantity)}</span>
+                  </p>
+                </div>
+              </div>
+            </li>
+          );
+        })}
       </ul>
-      <p className="text-right text-sm">
-        合計(目安) <span className="text-lg font-extrabold">{money(mc.total)}</span>
-        <span className="block text-xs text-muted-foreground">値下げ・クーポンはレジで反映されます</span>
-      </p>
+      <div className="flex flex-col gap-2 rounded-2xl bg-secondary p-3">
+        <div className="flex items-baseline justify-between text-sm text-secondary-foreground">
+          <span>{mc.cart.length}品目 ・ {mc.count}点</span>
+          <span>
+            合計(目安) <span className="ml-1 text-2xl font-extrabold tabular-nums text-foreground">{money(mc.total)}</span>
+          </span>
+        </div>
+        <p className="text-right text-xs text-secondary-foreground">値下げ・クーポンはレジで反映されます</p>
+      </div>
       <ErrorText message={act.error} />
       {qr && left > 0 ? (
         <div className="flex flex-col items-center gap-2 rounded-2xl bg-secondary p-3">
@@ -158,8 +198,8 @@ function CartBody({ shopId, mc }: { shopId: string; mc: MenuCart }) {
           <p className="text-center text-xs text-secondary-foreground">レジで店員にこのQRを見せてください。お支払い用のQRは、会計のときに別に表示します。</p>
         </div>
       ) : (
-        <Button disabled={act.pending} onClick={make}>
-          {qr ? "QRの有効期限が切れました。作り直す" : "カートのQRを作る"}
+        <Button size="lg" className="h-14 text-base" disabled={act.pending} onClick={make}>
+          {qr ? "QRの有効期限が切れました。作り直す" : "注文内容をQRにする"}
         </Button>
       )}
       <Button variant="ghost" size="sm" onClick={() => mc.clear()}>
