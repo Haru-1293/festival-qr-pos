@@ -110,6 +110,16 @@ function CartBody({ shopId, mc }: { shopId: string; mc: MenuCart }) {
   const lineItem = (l: CartLine) => mc.byId.get(l.setId ?? l.productId ?? "");
   const lineName = (l: CartLine) => lineItem(l)?.name ?? "(販売終了)";
   // セットの内訳。1つの内訳ごとに1行(「フード: 焼きそば」「ドリンク: コーラ(+50pt)」)。同じセットの別構成を見分けられる
+  // 写真: セット自身の写真 → なければ、選んだ内訳の商品の最初の写真(セットに写真がなくても、中身の写真が出る)
+  const photo = (l: CartLine): string | null => {
+    const it = lineItem(l);
+    if (it?.imageUrl) return it.imageUrl;
+    for (const g of it?.segments ?? []) for (const pid of l.picks?.[g.id] ?? []) {
+      const x = g.items.find((i) => i.productId === pid);
+      if (x?.imageUrl) return x.imageUrl;
+    }
+    return null;
+  };
   const options = (l: CartLine): string[] =>
     (lineItem(l)?.segments ?? []).flatMap((g) => {
       const names = (l.picks?.[g.id] ?? []).map((pid) => {
@@ -131,12 +141,11 @@ function CartBody({ shopId, mc }: { shopId: string; mc: MenuCart }) {
     <div className="flex min-h-0 flex-1 flex-col gap-3">
       <ul className="-mx-1 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-1 pb-1">
         {mc.cart.map((l) => {
-          const it = lineItem(l);
           const opts = options(l);
           return (
             <li key={l.key} className="flex gap-3 rounded-2xl border border-border bg-card p-3">
-              {it?.imageUrl ? (
-                <img src={it.imageUrl} alt="" width={64} height={64} loading="lazy" className="size-16 shrink-0 rounded-xl bg-muted object-cover" />
+              {photo(l) ? (
+                <img src={photo(l)!} alt="" width={64} height={64} loading="lazy" className="size-16 shrink-0 rounded-xl bg-muted object-cover" />
               ) : (
                 <span className="flex size-16 shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground" aria-hidden>
                   <ShoppingCart className="size-6" />
