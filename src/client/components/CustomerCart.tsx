@@ -1,4 +1,4 @@
-import { Minus, Plus, ShoppingCart, Trash2 } from "lucide-react";
+import { Minus, Plus, ShoppingCart } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { PublicMenuItem, SetDto } from "@shared/api";
 import { QrCodeView } from "@/components/QrCodeView";
@@ -9,6 +9,7 @@ import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction } from "@/lib/useAction";
 import { toCartItems, useCart, type CartLine } from "@/lib/useCart";
+import { cn } from "@/lib/utils";
 
 /** 公開メニューのセットを、内訳を選ぶ画面(SetPicker)が読める形にする */
 export function publicSetToDto(it: PublicMenuItem): SetDto {
@@ -73,19 +74,21 @@ export function CartLauncher({ shopId, shopName, mc }: { shopId: string; shopNam
         </Button>
       </div>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="flex max-h-[92dvh] max-w-lg flex-col">
-          <DialogTitle>ご注文内容 <span className="ml-1 text-sm font-medium text-muted-foreground">{shopName}</span></DialogTitle>
+        <DialogContent className="flex max-h-[92dvh] max-w-lg flex-col gap-3 md:max-w-4xl">
+          <DialogTitle className="text-2xl font-extrabold">
+            カート({mc.count}点) <span className="ml-1 text-sm font-medium text-muted-foreground">{shopName}</span>
+          </DialogTitle>
           <DialogDescription className="text-xs">
             内容を確かめて「注文内容をQRにする」を押し、レジで店員にQRを見せてください。ここでは注文の確定やお支払いはされません。お支払いは、レジでお会計のときに行います。
           </DialogDescription>
-          {open && <CartBody shopId={shopId} mc={mc} />}
+          {open && <CartBody shopId={shopId} mc={mc} onClose={() => setOpen(false)} />}
         </DialogContent>
       </Dialog>
     </>
   );
 }
 
-function CartBody({ shopId, mc }: { shopId: string; mc: MenuCart }) {
+function CartBody({ shopId, mc, onClose }: { shopId: string; mc: MenuCart; onClose: () => void }) {
   const { money } = useAuth();
   const act = useAction();
   const [qr, setQr] = useState<{ token: string; shownAt: number; ttl: number } | null>(null);
@@ -132,88 +135,121 @@ function CartBody({ shopId, mc }: { shopId: string; mc: MenuCart }) {
 
   if (mc.cart.length === 0)
     return (
-      <div className="flex flex-col items-center gap-2 py-10 text-center text-muted-foreground">
+      <div className="flex flex-col items-center gap-3 py-10 text-center text-muted-foreground">
         <ShoppingCart className="size-10" />
         <p className="text-sm">カートは空です。メニューの「カートに入れる」から追加してください。</p>
+        <Button variant="outline" onClick={onClose}>
+          メニューに戻る
+        </Button>
       </div>
     );
+
+  const qrActive = qr !== null && left > 0;
+  const makeLabel = qr ? (qrActive ? "QRを作り直す" : "QRの有効期限が切れました。作り直す") : "注文内容をQRにする";
+  const makeButton = (cls: string) => (
+    <Button size="lg" variant={qrActive ? "outline" : "default"} className={cn("h-12 text-base font-bold", cls)} disabled={act.pending} onClick={make}>
+      {makeLabel}
+    </Button>
+  );
+  const qrPanel = qrActive && qr && (
+    <div className="flex flex-col items-center gap-2 rounded-2xl border border-border p-4">
+      <QrCodeView value={qr.token} size={220} />
+      <p className="text-sm">
+        有効時間 <span className="font-bold tabular-nums">{Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}</span>
+      </p>
+      <p className="text-center text-xs text-muted-foreground">レジで店員にこのQRを見せてください。お支払い用のQRは、会計のときに別に表示します。</p>
+    </div>
+  );
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3">
-      <ul className="-mx-1 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-1 pb-1">
-        {mc.cart.map((l) => {
-          const opts = options(l);
-          return (
-            <li key={l.key} className="flex gap-3 rounded-2xl border border-border bg-card p-3">
-              {photo(l) ? (
-                <img src={photo(l)!} alt="" width={64} height={64} loading="lazy" className="size-16 shrink-0 rounded-xl bg-muted object-cover" />
-              ) : (
-                <span className="flex size-16 shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground" aria-hidden>
-                  <ShoppingCart className="size-6" />
-                </span>
-              )}
-              <div className="flex min-w-0 flex-1 flex-col gap-1">
-                <div className="flex items-start justify-between gap-2">
-                  <p className="min-w-0 break-words font-bold leading-snug">{lineName(l)}</p>
-                  <button type="button" className="-mr-1 -mt-1 shrink-0 rounded-full p-2 text-muted-foreground hover:bg-accent" aria-label={`${lineName(l)}をカートから外す`} onClick={() => mc.remove(l.key)}>
-                    <Trash2 className="size-4" />
-                  </button>
-                </div>
-                {opts.length > 0 && (
-                  <ul className="text-xs leading-relaxed text-muted-foreground">
-                    {opts.map((o) => (
-                      <li key={o} className="break-words">
-                        {o}
-                      </li>
-                    ))}
-                  </ul>
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="-mx-1 grid min-h-0 flex-1 gap-5 overflow-y-auto px-1 md:grid-cols-[minmax(0,1fr)_20rem] md:items-start md:gap-8">
+        <ul className="divide-y divide-border">
+          {mc.cart.map((l) => {
+            const opts = options(l);
+            const img = photo(l);
+            return (
+              <li key={l.key} className="flex gap-3 py-4 first:pt-1 sm:gap-4">
+                {img ? (
+                  <img src={img} alt="" width={96} height={96} loading="lazy" className="size-[72px] shrink-0 rounded-lg bg-muted object-cover sm:size-24" />
+                ) : (
+                  <span className="flex size-[72px] shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground sm:size-24" aria-hidden>
+                    <ShoppingCart className="size-6" />
+                  </span>
                 )}
-                <p className="text-xs text-muted-foreground">単価 {money(mc.unit(l))}</p>
-                <div className="mt-1 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
-                    <Button size="icon" variant="outline" className="size-9 rounded-full" aria-label="1つ減らす" onClick={() => mc.change(l.key, -1)}>
-                      <Minus />
-                    </Button>
-                    <span className="w-8 text-center text-lg font-bold tabular-nums">{l.quantity}</span>
-                    <Button size="icon" variant="outline" className="size-9 rounded-full" aria-label="1つ増やす" onClick={() => mc.change(l.key, 1)}>
-                      <Plus />
-                    </Button>
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  <div className="flex items-start justify-between gap-3">
+                    <p className="min-w-0 break-words text-base font-bold leading-snug">{lineName(l)}</p>
+                    <p className="hidden shrink-0 text-lg font-extrabold tabular-nums sm:block">{money(mc.unit(l) * l.quantity)}</p>
                   </div>
-                  <p className="text-right">
-                    <span className="mr-1 text-xs text-muted-foreground">小計</span>
-                    <span className="text-base font-extrabold tabular-nums">{money(mc.unit(l) * l.quantity)}</span>
-                  </p>
+                  {opts.length > 0 && (
+                    <ul className="text-sm leading-relaxed text-muted-foreground">
+                      {opts.map((o) => (
+                        <li key={o} className="break-words">
+                          {o}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <p className="text-sm text-muted-foreground">単価 {money(mc.unit(l))}</p>
+                  <div className="mt-1 flex items-center gap-3">
+                    <div className="flex h-10 items-center rounded-lg border border-border">
+                      <button type="button" className="flex size-10 items-center justify-center rounded-l-lg hover:bg-accent" aria-label={`${lineName(l)}を1つ減らす`} onClick={() => mc.change(l.key, -1)}>
+                        <Minus className="size-4" />
+                      </button>
+                      <span className="w-9 text-center font-bold tabular-nums" aria-live="polite">
+                        {l.quantity}
+                      </span>
+                      <button type="button" className="flex size-10 items-center justify-center rounded-r-lg hover:bg-accent" aria-label={`${lineName(l)}を1つ増やす`} onClick={() => mc.change(l.key, 1)}>
+                        <Plus className="size-4" />
+                      </button>
+                    </div>
+                    <button type="button" className="text-sm text-muted-foreground underline underline-offset-2 hover:text-foreground" onClick={() => mc.remove(l.key)} aria-label={`${lineName(l)}をカートから削除`}>
+                      削除
+                    </button>
+                    <p className="ml-auto text-lg font-extrabold tabular-nums sm:hidden">{money(mc.unit(l) * l.quantity)}</p>
+                  </div>
                 </div>
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-      <div className="flex flex-col gap-2 rounded-2xl bg-secondary p-3">
-        <div className="flex items-baseline justify-between text-sm text-secondary-foreground">
-          <span>{mc.cart.length}品目 ・ {mc.count}点</span>
-          <span>
-            合計(目安) <span className="ml-1 text-2xl font-extrabold tabular-nums text-foreground">{money(mc.total)}</span>
-          </span>
-        </div>
-        <p className="text-right text-xs text-secondary-foreground">値下げ・クーポンはレジで反映されます</p>
+              </li>
+            );
+          })}
+          <li className="py-3">
+            <button type="button" className="text-sm text-muted-foreground underline underline-offset-2 hover:text-foreground" onClick={() => mc.clear()}>
+              カートを空にする
+            </button>
+          </li>
+        </ul>
+        <aside className="flex flex-col gap-4 rounded-2xl border border-border p-4 md:sticky md:top-0 md:p-5">
+          <h3 className="text-lg font-bold">ご注文金額</h3>
+          <dl className="flex flex-col gap-2 text-sm">
+            <div className="flex justify-between text-muted-foreground">
+              <dt>小計({mc.count}点)</dt>
+              <dd className="tabular-nums">{money(mc.total)}</dd>
+            </div>
+          </dl>
+          <div className="flex items-baseline justify-between border-t border-border pt-3">
+            <span className="font-bold">合計(目安)</span>
+            <span className="text-2xl font-extrabold tabular-nums">{money(mc.total)}</span>
+          </div>
+          <p className="text-xs text-muted-foreground">値下げ・クーポンはレジで反映されます。</p>
+          <ErrorText message={act.error} />
+          {qrPanel}
+          <div className="hidden flex-col items-stretch gap-3 md:flex">
+            {makeButton("w-full")}
+            <button type="button" className="text-center text-sm underline underline-offset-2" onClick={onClose}>
+              買い物を続ける
+            </button>
+          </div>
+        </aside>
       </div>
-      <ErrorText message={act.error} />
-      {qr && left > 0 ? (
-        <div className="flex flex-col items-center gap-2 rounded-2xl bg-secondary p-3">
-          <QrCodeView value={qr.token} size={220} />
-          <p className="text-sm">
-            有効時間 <span className="font-bold tabular-nums">{Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}</span>
-          </p>
-          <p className="text-center text-xs text-secondary-foreground">レジで店員にこのQRを見せてください。お支払い用のQRは、会計のときに別に表示します。</p>
+      {/* スマホ: 合計と進むボタンを画面の下に固定 */}
+      <div className="-mx-1 mt-3 flex items-center justify-between gap-3 border-t border-border bg-card px-1 pt-3 md:hidden">
+        <div className="min-w-0">
+          <p className="text-xs text-muted-foreground">合計(目安)</p>
+          <p className="text-xl font-extrabold tabular-nums">{money(mc.total)}</p>
         </div>
-      ) : (
-        <Button size="lg" className="h-14 text-base" disabled={act.pending} onClick={make}>
-          {qr ? "QRの有効期限が切れました。作り直す" : "注文内容をQRにする"}
-        </Button>
-      )}
-      <Button variant="ghost" size="sm" onClick={() => mc.clear()}>
-        カートを空にする
-      </Button>
+        {makeButton("shrink-0 px-5")}
+      </div>
     </div>
   );
 }
