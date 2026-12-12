@@ -59,6 +59,7 @@ export function LandingPage() {
           {settings.legal.TERMS !== null && <Link to="/terms" className="underline">利用規約</Link>}
           {settings.legal.PRIVACY !== null && <Link to="/privacy" className="underline">プライバシーポリシー</Link>}
           <Link to="/licenses" className="underline">サードパーティライセンス</Link>
+          <span className="basis-full" aria-hidden />
           <span>スタッフの方:</span>
           <Link to="/clerk/login" className="underline">店員</Link>
           <Link to="/manager/login" className="underline">店舗責任者</Link>
