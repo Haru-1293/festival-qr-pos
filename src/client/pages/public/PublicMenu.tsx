@@ -1,3 +1,4 @@
+import { SiteFooter } from "@/components/SiteFooter";
 import { ChevronRight, Home, MapPin, UtensilsCrossed } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
@@ -39,6 +40,7 @@ function PublicFrame({ title, children }: { title: string; children: ReactNode }
         </div>
       </header>
       <main className="mx-auto flex max-w-3xl flex-col gap-3 px-4 py-5">{children}</main>
+      <SiteFooter />
     </div>
   );
 }

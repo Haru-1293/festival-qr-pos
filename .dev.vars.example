@@ -2,3 +2,5 @@
 SETUP_TOKEN=change-me-local-setup-token
 PIN_PEPPER=change-me-local-pepper-at-least-32-characters
 PUSH_ALLOW_INSECURE=1
+# 全員向けのプッシュを1回の実行で何台ずつ送るか(省略時45。テストでは小さくして分割送信を確かめる)
+#PUSH_FANOUT_LIMIT=2

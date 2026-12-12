@@ -34,7 +34,7 @@ export function NewsComposer({ base, heading, description }: { base: string; hea
   const send = () =>
     void act.run(async () => {
       const r = await api<{ pushed?: number; target?: number }>(base, { body: { title, body, push } });
-      setResult(push ? `送信しました(プッシュ通知: ${r.pushed ?? 0}/${r.target ?? 0}台。通知一覧には全員に表示されます)` : "送信しました(通知一覧にだけ表示されます)");
+      setResult(push ? `送信しました(プッシュ通知は対象${r.target ?? 0}台のうち${r.pushed ?? 0}台へ送信済み。残りは順に自動で送ります。通知一覧には全員に表示されます)` : "送信しました(通知一覧にだけ表示されます)");
       setTitle("");
       setBody("");
       await load();

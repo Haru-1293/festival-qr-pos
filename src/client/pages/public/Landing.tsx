@@ -58,6 +58,7 @@ export function LandingPage() {
         <footer className="flex flex-wrap justify-center gap-x-4 gap-y-1 border-t border-border pt-4 text-xs text-muted-foreground">
           {settings.legal.TERMS !== null && <Link to="/terms" className="underline">利用規約</Link>}
           {settings.legal.PRIVACY !== null && <Link to="/privacy" className="underline">プライバシーポリシー</Link>}
+          <Link to="/licenses" className="underline">サードパーティライセンス</Link>
           <span>スタッフの方:</span>
           <Link to="/clerk/login" className="underline">店員</Link>
           <Link to="/manager/login" className="underline">店舗責任者</Link>

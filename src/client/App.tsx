@@ -26,6 +26,7 @@ import {
   UsersRound,
   Wallet,
   Megaphone,
+  BellRing,
 } from "lucide-react";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { lazyRetry } from "@/lib/lazyRetry";
@@ -48,6 +49,7 @@ import { LegacyMenuRedirect, ShopListPage, ShopMenuPage } from "@/pages/public/P
 const AdminCash = lazyRetry(() => import("@/pages/admin/AdminCash").then((m) => ({ default: m.AdminCash })));
 const AdminRefunds = lazyRetry(() => import("@/pages/admin/AdminRefunds").then((m) => ({ default: m.AdminRefunds })));
 const AdminLegal = lazyRetry(() => import("@/pages/admin/AdminLegal").then((m) => ({ default: m.AdminLegal })));
+const LicensesPage = lazyRetry(() => import("@/pages/public/Licenses").then((m) => ({ default: m.LicensesPage })));
 const LegalPage = lazyRetry(() => import("@/pages/public/LegalPage").then((m) => ({ default: m.LegalPage })));
 const AdminSales = lazyRetry(() => import("@/pages/admin/AdminSales").then((m) => ({ default: m.AdminSales })));
 const AdminNotices = lazyRetry(() => import("@/pages/admin/AdminNotices").then((m) => ({ default: m.AdminNotices })));
@@ -66,6 +68,7 @@ const CustomerShops = lazyRetry(() => import("@/pages/my/CustomerShops").then((m
 const CustomerShopMenu = lazyRetry(() => import("@/pages/my/CustomerShops").then((m) => ({ default: m.CustomerShopMenu })));
 const CustomerAccount = lazyRetry(() => import("@/pages/my/CustomerHome").then((m) => ({ default: m.CustomerAccount })));
 const Notifications = lazyRetry(() => import("@/pages/my/Notifications").then((m) => ({ default: m.Notifications })));
+const NotificationSettings = lazyRetry(() => import("@/pages/my/Notifications").then((m) => ({ default: m.NotificationSettings })));
 const CustomerHome = lazyRetry(() => import("@/pages/my/CustomerHome").then((m) => ({ default: m.CustomerHome })));
 const BalanceInquiry = lazyRetry(() => import("@/pages/balance/BalanceInquiry").then((m) => ({ default: m.BalanceInquiry })));
 const PosCatalog = lazyRetry(() => import("@/pages/pos/PosCatalog").then((m) => ({ default: m.PosCatalog })));
@@ -101,6 +104,7 @@ const CUSTOMER_NAV: NavItem[] = [
   { to: "/my", label: "ホーム", icon: Home, end: true },
   { to: "/my/shops", label: "店舗・メニュー", icon: Store },
   { to: "/my/history", label: "利用履歴", icon: History },
+  { to: "/my/notification-settings", label: "通知設定", icon: BellRing },
   { to: "/my/account", label: "アカウント", icon: UserCog },
 ];
 const ADMIN_NAV: NavItem[] = [
@@ -245,6 +249,7 @@ export default function App() {
               <Route path="/forgot-password" element={<ForgotPasswordPage />} />
               <Route path="/admin/forgot-password" element={<ForgotPasswordPage admin />} />
               <Route path="/reset-password" element={<ResetPasswordPage />} />
+              <Route path="/licenses" element={<LicensesPage />} />
               <Route path="/terms" element={<LegalPage kind="TERMS" />} />
               <Route path="/privacy" element={<LegalPage kind="PRIVACY" />} />
               <Route path="/setup" element={<SetupPage />} />
@@ -262,6 +267,7 @@ export default function App() {
                 <Route path="shops/:code" element={<CustomerShopMenu />} />
                 <Route path="history" element={<CustomerHistory />} />
                 <Route path="notifications" element={<Notifications />} />
+                <Route path="notification-settings" element={<NotificationSettings />} />
                 <Route path="account" element={<CustomerAccount />} />
               </Route>
 

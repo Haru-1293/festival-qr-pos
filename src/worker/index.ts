@@ -5,6 +5,7 @@ import { HTTPException } from "hono/http-exception";
 import { secureHeaders } from "hono/secure-headers";
 import { z } from "zod";
 import type { AppEnv, Bindings } from "./env";
+import { processPushQueue } from "./lib/notify";
 import { processSaleNotices } from "./lib/saleNotice";
 import { processLegalNotices } from "./lib/legalNotice";
 import { ApiError } from "./lib/errors";
@@ -102,6 +103,8 @@ export default {
   // 定期実行(wrangler.jsonc の triggers.crons): 送る時刻になった規約更新のお知らせを送る
   async scheduled(_event: ScheduledController, env: Bindings, ctx: ExecutionContext) {
     ctx.waitUntil(processLegalNotices(env).catch((e) => console.error("legal notice failed", e)));
+    // 送りきれていない全員向けのプッシュの続き
+    ctx.waitUntil(processPushQueue(env).catch((e) => console.error("push queue failed", e)));
     // 開始時刻になった「通知する」値下げのお知らせ
     ctx.waitUntil(processSaleNotices(env).catch((e) => console.error("sale notice failed", e)));
   },

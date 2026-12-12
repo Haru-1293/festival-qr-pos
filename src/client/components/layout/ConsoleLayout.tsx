@@ -1,4 +1,5 @@
 import { MyLoginQr } from "@/components/MyLoginQr";
+import { SiteFooter } from "@/components/SiteFooter";
 import { NotificationBell } from "@/components/NotificationBell";
 import { ChevronsLeft, ChevronsRight, LogOut, Menu, QrCode, type LucideIcon } from "lucide-react";
 import { Suspense, useCallback, useEffect, useState } from "react";
@@ -195,6 +196,7 @@ export function ConsoleLayout({ nav, brand }: { nav: NavItem[]; brand: string })
             </Suspense>
           </ErrorBoundary>
         </main>
+        <SiteFooter />
       </div>
 
       <Dialog open={drawer} onOpenChange={setDrawer}>

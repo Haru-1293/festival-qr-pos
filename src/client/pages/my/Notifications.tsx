@@ -2,6 +2,7 @@ import { Bell, Megaphone, MessageSquare, Store, Tag, BellRing } from "lucide-rea
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { KIND_LABEL, type NotificationDto, type NotificationKind } from "@shared/notifications";
+import { PushNotifyCard } from "@/components/PushNotifyCard";
 import { NotificationPrefsCard } from "@/components/NotificationPrefsCard";
 import { Page } from "@/components/layout/ConsoleLayout";
 import { Card, CardContent } from "@/components/ui/card";
@@ -70,6 +71,21 @@ export function Notifications() {
             })}
           </ul>
         )}
+        <Link to="/my/notification-settings" className="self-center text-sm underline">
+          通知の種類ごとの設定へ
+        </Link>
+      </div>
+    </Page>
+  );
+}
+
+/** 通知設定(独立したタブ)。通知の種類ごとのオン・オフと、この端末のプッシュ通知 */
+export function NotificationSettings() {
+  return (
+    <Page>
+      <div className="flex flex-col gap-4">
+        <h1 className="text-lg font-bold">通知設定</h1>
+        <PushNotifyCard />
         <NotificationPrefsCard />
       </div>
     </Page>
