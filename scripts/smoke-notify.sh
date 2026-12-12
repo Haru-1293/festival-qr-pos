@@ -185,6 +185,13 @@ curl -s -o /dev/null "$BASE/cdn-cgi/handler/scheduled"; sleep 1
 expect "もう一度動いても増えない" 3 "$(sqlv "SELECT push_sent FROM announcements WHERE title='全員へ'")"
 expect "疑似サービスに届いたのは3件" $((BEFORE+3)) "$(out)"
 
+echo "== お知らせはMarkdownで書ける =="
+LONG=$(python3 -I -c "print('## 見出し\n\n**重要**: [詳細](https://example.com)\n\n' + '- 項目\n'*60)")
+req $ADMIN POST /api/notices/admin/news "$(python3 -I -c "import json,sys;print(json.dumps({'title':'MD','body':sys.argv[1],'push':False}))" "$LONG")"; check "300字を超えるMarkdownも送れる" 201
+req $ADMIN POST /api/notices/admin/news "$(python3 -I -c "import json;print(json.dumps({'title':'MD','body':'あ'*2001,'push':False}))")"; check "2000字を超えると400" 400
+req $ADMIN POST /api/notices/admin/message "{\"userId\":\"$ALICE_ID\",\"body\":\"$(python3 -I -c "print('あ'*301)")\"}"; check "個別メッセージは300字まで" 400
+expect "本文はMarkdownのまま保存" 1 "$(sqlv "SELECT COUNT(*) FROM announcements WHERE title='MD' AND body LIKE '## 見出し%**重要**%'")"
+
 echo
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

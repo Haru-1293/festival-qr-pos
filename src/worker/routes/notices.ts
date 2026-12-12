@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { NOTIFY_BODY_MAX, NOTIFY_TITLE_MAX } from "@shared/notifications";
+import { NEWS_BODY_MAX, NOTIFY_BODY_MAX, NOTIFY_TITLE_MAX } from "@shared/notifications";
 import type { AppEnv } from "../env";
 import { auditStmt } from "../lib/audit";
 import { badRequest, notFound, tooManyRequests } from "../lib/errors";
@@ -11,6 +11,7 @@ import { assertShopAccess, requireAuth, requireRole } from "../middleware/auth";
 const idSchema = z.string().regex(/^[A-Za-z0-9]{26}$/);
 const title = z.string().trim().min(1, "タイトルを入力してください").max(NOTIFY_TITLE_MAX, `タイトルは${NOTIFY_TITLE_MAX}文字以内です`);
 const body = z.string().trim().min(1, "本文を入力してください").max(NOTIFY_BODY_MAX, `本文は${NOTIFY_BODY_MAX}文字以内です`);
+const newsBody = z.string().trim().min(1, "本文を入力してください").max(NEWS_BODY_MAX, `本文は${NEWS_BODY_MAX}文字以内です`);
 const HOUR = 3_600_000;
 
 /**
@@ -26,7 +27,7 @@ export const noticeRoutes = new Hono<AppEnv>()
     const { results } = await c.env.DB.prepare("SELECT id, kind, title, body, created_at, push_sent, push_target FROM announcements WHERE shop_id = ? ORDER BY created_at DESC LIMIT 30").bind(shopId).all();
     return c.json({ items: results });
   })
-  .post("/shops/:shopId/news", requireRole("SHOP_MANAGER", "ADMIN"), zValidator("param", z.object({ shopId: idSchema })), zValidator("json", z.object({ title, body, push: z.boolean().default(true) })), async (c) => {
+  .post("/shops/:shopId/news", requireRole("SHOP_MANAGER", "ADMIN"), zValidator("param", z.object({ shopId: idSchema })), zValidator("json", z.object({ title, body: newsBody, push: z.boolean().default(true) })), async (c) => {
     const auth = requireAuth(c);
     const { shopId } = c.req.valid("param");
     assertShopAccess(auth, shopId);
@@ -62,7 +63,7 @@ export const noticeRoutes = new Hono<AppEnv>()
     const { results } = await c.env.DB.prepare("SELECT id, kind, title, body, created_at, push_sent, push_target FROM announcements WHERE kind = 'ADMIN_NEWS' ORDER BY created_at DESC LIMIT 30").all();
     return c.json({ items: results });
   })
-  .post("/admin/news", requireRole("ADMIN"), zValidator("json", z.object({ title, body, push: z.boolean().default(true) })), async (c) => {
+  .post("/admin/news", requireRole("ADMIN"), zValidator("json", z.object({ title, body: newsBody, push: z.boolean().default(true) })), async (c) => {
     const auth = requireAuth(c);
     const b = c.req.valid("json");
     const r = await broadcast(c.env, { kind: "ADMIN_NEWS", shopId: null, createdBy: auth.userId, title: b.title, body: b.body, push: b.push, origin: new URL(c.req.url).origin });

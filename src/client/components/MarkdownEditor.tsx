@@ -13,7 +13,7 @@ export interface MarkdownEditorHandle {
  * 画面のフォントは index.css で Noto Sans JP にそろえている。
  * `value` が変わったとき(版の切り替え・アップロード)だけ中身を置き換える。入力中の変更は onChange で親へ渡す。
  */
-export function MarkdownEditor({ value, onChange, handleRef }: { value: string; onChange: (md: string) => void; handleRef?: { current: MarkdownEditorHandle | null } }) {
+export function MarkdownEditor({ value, onChange, handleRef, height = "560px" }: { value: string; onChange: (md: string) => void; handleRef?: { current: MarkdownEditorHandle | null }; height?: string }) {
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<Editor | null>(null);
   const changeRef = useRef(onChange);
@@ -23,7 +23,7 @@ export function MarkdownEditor({ value, onChange, handleRef }: { value: string; 
     if (!host.current) return;
     const ed = new Editor({
       el: host.current,
-      height: "560px",
+      height,
       initialEditType: "wysiwyg",
       previewStyle: "tab",
       language: "ja-JP",

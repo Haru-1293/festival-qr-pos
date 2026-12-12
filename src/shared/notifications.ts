@@ -39,3 +39,19 @@ export interface NotificationPrefDto extends NotificationKindInfo {
 
 export const NOTIFY_TITLE_MAX = 60;
 export const NOTIFY_BODY_MAX = 300;
+
+/** 全員向けのお知らせの本文(Markdown)の上限。個別メッセージは NOTIFY_BODY_MAX */
+export const NEWS_BODY_MAX = 2000;
+
+/** Markdown をプッシュ通知用の素のテキストにする(記号を外し、リンクは文字だけ、改行は空白に) */
+export function markdownToPlain(md: string): string {
+  return md
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+/gm, "")
+    .replace(/^\s*\|?[-:| ]{3,}\|?\s*$/gm, "")
+    .replace(/[*_~`|]+/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}

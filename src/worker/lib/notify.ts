@@ -1,4 +1,4 @@
-import type { NotificationKind } from "@shared/notifications";
+import { markdownToPlain, type NotificationKind } from "@shared/notifications";
 import type { Bindings } from "../env";
 import { newId } from "./ids";
 import { callLabelSql } from "./callno";
@@ -59,7 +59,7 @@ async function pushNextBatch(env: Bindings, a: { id: string; kind: string; title
     .bind(last?.id ?? a.push_cursor, finished ? 1 : 0, a.id, a.push_cursor ?? "")
     .run();
   if ((claim.meta.changes ?? 0) === 0 || results.length === 0) return 0;
-  const sent = await pushTo(env, results, { title: a.title, body: clip(a.body, 120), url: a.url ?? "/my/notifications", tag: `a-${a.id}` }, origin).catch(() => 0);
+  const sent = await pushTo(env, results, { title: a.title, body: clip(markdownToPlain(a.body), 120), url: a.url ?? "/my/notifications", tag: `a-${a.id}` }, origin).catch(() => 0);
   if (sent > 0) await env.DB.prepare("UPDATE announcements SET push_sent = push_sent + ? WHERE id = ?").bind(sent, a.id).run();
   return results.length;
 }

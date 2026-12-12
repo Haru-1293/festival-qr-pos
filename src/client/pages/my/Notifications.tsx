@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { KIND_LABEL, type NotificationDto, type NotificationKind } from "@shared/notifications";
 import { PushNotifyCard } from "@/components/PushNotifyCard";
+import { MarkdownView } from "@/components/MarkdownView";
 import { NotificationPrefsCard } from "@/components/NotificationPrefsCard";
 import { Page } from "@/components/layout/ConsoleLayout";
 import { Card, CardContent } from "@/components/ui/card";
@@ -52,7 +53,13 @@ export function Notifications() {
                       {n.unread && <span className="rounded-full bg-red-600 px-1.5 text-[10px] font-bold text-white">NEW</span>}
                     </span>
                     <span className="block break-words text-sm font-bold">{n.title}</span>
-                    <span className="block whitespace-pre-wrap break-words text-sm text-muted-foreground">{n.body}</span>
+                    {n.kind === "SHOP_NEWS" || n.kind === "ADMIN_NEWS" ? (
+                      <span className="mt-1 block text-sm [&_.legal-doc]:text-sm [&_.legal-doc]:leading-relaxed [&_.legal-doc_h1]:text-lg [&_.legal-doc_h2]:text-base [&_.legal-doc_h2]:mt-3">
+                        <MarkdownView source={n.body} />
+                      </span>
+                    ) : (
+                      <span className="block whitespace-pre-wrap break-words text-sm text-muted-foreground">{n.body}</span>
+                    )}
                   </span>
                 </>
               );
