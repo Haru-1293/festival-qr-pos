@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Input } from "@/components/ui/input";
+import licenses from "@/generated/licenses.json";
 
 interface Pkg {
   name: string;
@@ -12,11 +13,8 @@ interface Pkg {
 
 /** /licenses: このサービスが使っているオープンソースのライセンス表記(ビルド時に scripts/gen-licenses.mjs が集めたもの) */
 export function LicensesPage() {
-  const [pkgs, setPkgs] = useState<Pkg[] | null>(null);
+  const pkgs = licenses as Pkg[];
   const [q, setQ] = useState("");
-  useEffect(() => {
-    import("@/generated/licenses.json").then((m) => setPkgs(m.default as Pkg[])).catch(() => setPkgs([]));
-  }, []);
   const shown = useMemo(() => (pkgs ?? []).filter((p) => !q.trim() || p.name.toLowerCase().includes(q.trim().toLowerCase())), [pkgs, q]);
   const kinds = useMemo(() => {
     const m = new Map<string, number>();
@@ -33,13 +31,10 @@ export function LicensesPage() {
       <p className="text-sm text-muted-foreground">
         文字には Noto Sans JP(SIL Open Font License 1.1。Google Fonts から配信)を使っています。
       </p>
-      {pkgs && (
-        <p className="text-xs text-muted-foreground">
-          {pkgs.length}件({kinds.map(([k, n]) => `${k}: ${n}`).join(" / ")})
-        </p>
-      )}
+      <p className="text-xs text-muted-foreground">
+        {pkgs.length}件({kinds.map(([k, n]) => `${k}: ${n}`).join(" / ")})
+      </p>
       <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="名前で絞り込む" aria-label="名前で絞り込む" />
-      {!pkgs && <p className="text-sm text-muted-foreground">読み込み中…</p>}
       <ul className="flex flex-col gap-2">
         {shown.map((p) => (
           <li key={`${p.name}@${p.version}`}>
