@@ -6,7 +6,7 @@
  * - アイコン・マニフェストなど: 表示は即座にキャッシュから、裏で更新
  * 画面の仕組みを変えたら CACHE_VERSION を上げる。
  */
-const CACHE_VERSION = "v2";
+const CACHE_VERSION = "v3";
 const SHELL = `festival-shell-${CACHE_VERSION}`;
 const ASSETS = `festival-assets-${CACHE_VERSION}`;
 const PRECACHE = ["/", "/manifest.webmanifest", "/favicon.svg", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"];
@@ -86,6 +86,8 @@ self.addEventListener("push", (event) => {
   } catch {
     d = {};
   }
+  // 開いている画面へ知らせて、通知ベルの未読をすぐ取り直させる
+  event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => list.forEach((w) => w.postMessage({ type: "push-received" }))));
   event.waitUntil(
     self.registration.showNotification(d.title || "学祭ペイ", {
       body: d.body || "ご注文の商品ができあがりました",

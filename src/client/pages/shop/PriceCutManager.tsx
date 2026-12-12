@@ -7,6 +7,7 @@ import { ErrorText, Field } from "@/components/Shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -41,6 +42,7 @@ export function PriceCutManager({ shopId }: { shopId: string }) {
   const [value, setValue] = useState("10");
   const [startsAt, setStartsAt] = useState("");
   const [endsAt, setEndsAt] = useState("");
+  const [notify, setNotify] = useState(false);
   const create = useAction();
   const stop = useAction();
 
@@ -65,6 +67,7 @@ export function PriceCutManager({ shopId }: { shopId: string }) {
           value: v,
           startsAt: toMs(startsAt),
           endsAt: toMs(endsAt),
+          notify,
         },
       });
       setStartsAt("");
@@ -135,6 +138,13 @@ export function PriceCutManager({ shopId }: { shopId: string }) {
               <Field label="終了(空欄なら手動で止めるまで)">
                 <DateTimePicker value={endsAt} onChange={setEndsAt} />
               </Field>
+              <label className="flex items-start gap-2 text-sm">
+                <Checkbox className="mt-0.5" checked={notify} onCheckedChange={(c) => setNotify(c === true)} />
+                <span>
+                  お客様にセールを通知する
+                  <span className="block text-xs text-muted-foreground">開始時刻になると、通知一覧に載り、プッシュ通知をオンにしたお客様の端末へも届きます(お客様が「セール・値下げ」をオフにしている場合は届きません)。</span>
+                </span>
+              </label>
               <p className="rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
                 「値下げ対象外」にした商品は下がりません。端数は値下げ額を切り捨てます。全体管理者の割引・クーポンとは併用でき、値下げ後の価格に適用されます。
               </p>

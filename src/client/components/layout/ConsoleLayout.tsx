@@ -1,4 +1,5 @@
 import { MyLoginQr } from "@/components/MyLoginQr";
+import { NotificationBell } from "@/components/NotificationBell";
 import { ChevronsLeft, ChevronsRight, LogOut, Menu, QrCode, type LucideIcon } from "lucide-react";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
@@ -162,6 +163,7 @@ export function ConsoleLayout({ nav, brand }: { nav: NavItem[]; brand: string })
             </p>
           </div>
           {me && <span className="hidden max-w-[12rem] truncate text-xs opacity-90 sm:inline">{me.user.nickname}</span>}
+          {me?.user.role === "CUSTOMER" && <NotificationBell />}
           <MyLoginQr>
             {(open) => (
               <button onClick={open} className="rounded-lg p-2 hover:bg-white/15 md:hidden" aria-label="自分のログインQR">

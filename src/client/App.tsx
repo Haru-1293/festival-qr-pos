@@ -25,6 +25,7 @@ import {
   Users,
   UsersRound,
   Wallet,
+  Megaphone,
 } from "lucide-react";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { lazyRetry } from "@/lib/lazyRetry";
@@ -49,6 +50,8 @@ const AdminRefunds = lazyRetry(() => import("@/pages/admin/AdminRefunds").then((
 const AdminLegal = lazyRetry(() => import("@/pages/admin/AdminLegal").then((m) => ({ default: m.AdminLegal })));
 const LegalPage = lazyRetry(() => import("@/pages/public/LegalPage").then((m) => ({ default: m.LegalPage })));
 const AdminSales = lazyRetry(() => import("@/pages/admin/AdminSales").then((m) => ({ default: m.AdminSales })));
+const AdminNotices = lazyRetry(() => import("@/pages/admin/AdminNotices").then((m) => ({ default: m.AdminNotices })));
+const ShopNews = lazyRetry(() => import("@/pages/shop/ShopNews").then((m) => ({ default: m.ShopNews })));
 const AdminMail = lazyRetry(() => import("@/pages/admin/AdminMail").then((m) => ({ default: m.AdminMail })));
 const AdminSettings = lazyRetry(() => import("@/pages/admin/AdminSettings").then((m) => ({ default: m.AdminSettings })));
 const AdminShopDetail = lazyRetry(() => import("@/pages/admin/AdminShopDetail").then((m) => ({ default: m.AdminShopDetail })));
@@ -62,6 +65,7 @@ const CustomerHistory = lazyRetry(() => import("@/pages/my/CustomerHome").then((
 const CustomerShops = lazyRetry(() => import("@/pages/my/CustomerShops").then((m) => ({ default: m.CustomerShops })));
 const CustomerShopMenu = lazyRetry(() => import("@/pages/my/CustomerShops").then((m) => ({ default: m.CustomerShopMenu })));
 const CustomerAccount = lazyRetry(() => import("@/pages/my/CustomerHome").then((m) => ({ default: m.CustomerAccount })));
+const Notifications = lazyRetry(() => import("@/pages/my/Notifications").then((m) => ({ default: m.Notifications })));
 const CustomerHome = lazyRetry(() => import("@/pages/my/CustomerHome").then((m) => ({ default: m.CustomerHome })));
 const BalanceInquiry = lazyRetry(() => import("@/pages/balance/BalanceInquiry").then((m) => ({ default: m.BalanceInquiry })));
 const PosCatalog = lazyRetry(() => import("@/pages/pos/PosCatalog").then((m) => ({ default: m.PosCatalog })));
@@ -110,6 +114,7 @@ const ADMIN_NAV: NavItem[] = [
   { to: "/admin/cash", label: "現金", icon: Banknote },
   { to: "/admin/audit", label: "監査ログ", icon: ScrollText },
   { to: "/admin/legal", label: "規約", icon: FileText },
+  { to: "/admin/notices", label: "お知らせ", icon: Megaphone },
   { to: "/admin/mail", label: "メール", icon: Mail },
   { to: "/admin/settings", label: "設定", icon: Settings },
 ];
@@ -122,6 +127,7 @@ const SHOP_NAV: NavItem[] = [
   { to: "/manager/products", label: "商品", icon: Package },
   { to: "/manager/sets", label: "セット", icon: Layers },
   { to: "/manager/price-cuts", label: "値下げ", icon: Tag },
+  { to: "/manager/news", label: "お知らせ", icon: Megaphone },
   { to: "/manager/coupons", label: "クーポン", icon: Ticket },
   { to: "/manager/refunds", label: "返金", icon: Undo2 },
   { to: "/manager/balance", label: "残高照会", icon: ScanSearch },
@@ -255,6 +261,7 @@ export default function App() {
                 <Route path="shops" element={<CustomerShops />} />
                 <Route path="shops/:code" element={<CustomerShopMenu />} />
                 <Route path="history" element={<CustomerHistory />} />
+                <Route path="notifications" element={<Notifications />} />
                 <Route path="account" element={<CustomerAccount />} />
               </Route>
 
@@ -357,6 +364,7 @@ export default function App() {
                     </Page>
                   }
                 />
+                <Route path="notices" element={<Page><AdminNotices /></Page>} />
                 <Route
                   path="mail"
                   element={
@@ -445,6 +453,7 @@ export default function App() {
                     </WithShop>
                   }
                 />
+                <Route path="news" element={<WithShop>{(id) => <Page><ShopNews shopId={id} /></Page>}</WithShop>} />
                 <Route
                   path="price-cuts"
                   element={

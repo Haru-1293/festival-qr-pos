@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import type { ShopOrderRow } from "@shared/api";
 import { OrderRow } from "@/components/OrderRow";
+import { SendMessageDialog } from "@/components/SendMessageDialog";
 import { PeriodPicker, periodQuery, type Period } from "@/components/PeriodPicker";
 import { ErrorText } from "@/components/Shell";
 import { Button } from "@/components/ui/button";
@@ -39,6 +40,7 @@ export function OrderHistory({ shopId }: { shopId: string }) {
   const [next, setNext] = useState<Cursor | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [msg, setMsg] = useState<ShopOrderRow | null>(null);
 
   useEffect(() => {
     api<typeof options>(`/reports/shops/${shopId}/order-history/options`).then(setOptions).catch(() => undefined);
@@ -95,6 +97,7 @@ export function OrderHistory({ shopId }: { shopId: string }) {
 
   return (
     <div className="flex flex-col gap-4">
+      <SendMessageDialog shopId={shopId} orderId={msg?.id ?? null} label={msg ? `#${msg.orderNo}` : undefined} onClose={() => setMsg(null)} />
       <Card>
         <CardHeader>
           <CardTitle>取引履歴</CardTitle>
@@ -190,7 +193,7 @@ export function OrderHistory({ shopId }: { shopId: string }) {
           )}
           {!loading && orders.length === 0 && !error && <p className="py-2 text-sm text-muted-foreground">条件に合う取引はありません</p>}
           {orders.map((o) => (
-            <OrderRow key={o.id} o={o} />
+            <OrderRow key={o.id} o={o} onMessage={setMsg} />
           ))}
           {next && (
             <Button variant="outline" className="mt-3" disabled={loading} onClick={() => void load(next)}>

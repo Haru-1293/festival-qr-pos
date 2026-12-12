@@ -1,3 +1,5 @@
+import { SendMessageDialog } from "@/components/SendMessageDialog";
+import { MessageSquare } from "lucide-react";
 import { Ban } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import type { FulfillmentStatus } from "@shared/api";
@@ -55,16 +57,30 @@ export function OrderCancel({ shopId }: { shopId: string }) {
     setTarget(o);
     setReason("");
     setRestore(false);
+    setNotify(false);
     setDoneMsg(null);
     op.setError(null);
     reqId.renew();
   };
 
+  const [notify, setNotify] = useState(false);
+  const [msg, setMsg] = useState<typeof target>(null);
   const submit = () => {
     if (!target) return;
     void op.run(async () => {
       await api(`/orders/${shopId}/${target.orderId}/cancel`, { body: { requestId: reqId.get(), reason: reason.trim(), restoreStock: restore } });
-      setDoneMsg(`注文 ${target.orderNo} を取り消し、${money(target.total)} をお客様のウォレットへ戻しました`);
+      let note = "";
+      if (notify) {
+        // 取り消しのお知らせ(任意)。送れなくても取消し自体は完了している
+        const text = `ご注文(${target.orderNo})を取り消しました。理由: ${reason.trim()}。お支払いの${money(target.total)}はウォレットへお戻ししました。`;
+        try {
+          await api(`/notices/shops/${shopId}/message`, { body: { orderId: target.orderId, body: text.slice(0, 300) } });
+          note = "(お客様にも通知しました)";
+        } catch {
+          note = "(お客様への通知は送れませんでした)";
+        }
+      }
+      setDoneMsg(`注文 ${target.orderNo} を取り消し、${money(target.total)} をお客様のウォレットへ戻しました${note}`);
       setTarget(null);
       reqId.renew();
       await reload();
@@ -73,6 +89,7 @@ export function OrderCancel({ shopId }: { shopId: string }) {
 
   return (
     <div className="flex flex-col gap-3">
+      <SendMessageDialog shopId={shopId} orderId={msg?.orderId ?? null} label={msg ? `注文 ${msg.orderNo}` : undefined} onClose={() => setMsg(null)} />
       <p className="text-sm text-muted-foreground">
         在庫がなくなったなどで提供できない注文を取り消します。支払った金額は全額、お客様のウォレットへ戻ります(使ったクーポンも戻ります)。取り消した理由は記録されます。
       </p>
@@ -110,6 +127,13 @@ export function OrderCancel({ shopId }: { shopId: string }) {
                 <span className="block text-xs text-muted-foreground">注文の間違いなど、商品が手つかずのときだけオンにします。在庫が足りなかったときはオフのままにします。</span>
               </span>
             </label>
+            <label className="flex items-start gap-2 text-sm">
+              <Checkbox className="mt-0.5" checked={notify} onCheckedChange={(c) => setNotify(c === true)} />
+              <span>
+                取消しをお客様にメッセージで知らせる
+                <span className="block text-xs text-muted-foreground">アカウントのあるお客様にだけ届きます(カード払いは届きません)。</span>
+              </span>
+            </label>
             <ErrorText message={op.error} />
             <p className="text-xs text-muted-foreground">操作者: {me?.user.nickname}</p>
             <div className="flex gap-2">
@@ -138,9 +162,14 @@ export function OrderCancel({ shopId }: { shopId: string }) {
                   {o.status === "DONE" && <Badge variant="warning">受け渡し済み</Badge>}
                 </div>
               </div>
-              <Button variant="outline" size="sm" disabled={o.status === "DONE" || o.total <= 0} onClick={() => pick(o)}>
-                <Ban /> 取消し
-              </Button>
+              <div className="flex shrink-0 flex-col gap-1.5">
+                <Button variant="outline" size="sm" disabled={o.status === "DONE" || o.total <= 0} onClick={() => pick(o)}>
+                  <Ban /> 取消し
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => setMsg(o)}>
+                  <MessageSquare /> メッセージ
+                </Button>
+              </div>
             </Card>
           ))}
           <Button variant="ghost" onClick={() => void reload()} disabled={load.pending}>

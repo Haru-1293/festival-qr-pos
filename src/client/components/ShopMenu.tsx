@@ -1,7 +1,7 @@
-import { ChevronDown, MapPin, Monitor, Store } from "lucide-react";
+import { ChevronDown, MapPin, Monitor, Store, Tag } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import type { ProductTabDto, PublicMenuItem, PublicShopDto } from "@shared/api";
+import type { ProductTabDto, PublicMenuItem, PublicSaleInfo, PublicShopDto } from "@shared/api";
 import { CartLauncher, useMenuCart } from "@/components/CustomerCart";
 import { MenuList } from "@/components/MenuList";
 import { Button } from "@/components/ui/button";
@@ -23,18 +23,40 @@ export function ShopMenu({ shop, defaultOpen = false }: { shop: PublicShopDto; d
   const [items, setItems] = useState<PublicMenuItem[] | null>(null);
   const [tabs, setTabs] = useState<ProductTabDto[]>([]);
   const [error, setError] = useState(false);
+  const [sale, setSale] = useState<PublicSaleInfo | null>(null);
   const mc = useMenuCart(shop.id, items);
   // お客様がログインしていて、全体管理者がカート入りQRをオンにしているときだけ、カートを使える
   const cartOn = settings.cartOrder && me?.user.role === "CUSTOMER";
+  // 開いている間は、値下げの開始・終了に追いつけるよう、ときどき取り直す(開始・終了の時刻ちょうどにも取り直す)
   useEffect(() => {
-    if (!open || items) return;
-    api<{ items: PublicMenuItem[]; tabs: ProductTabDto[] }>(`/public/shops/${shop.id}/menu`)
-      .then((r) => {
-        setTabs(r.tabs ?? []);
-        setItems(r.items);
-      })
-      .catch(() => setError(true));
-  }, [open, items, shop.id]);
+    if (!open) return;
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const load = () => {
+      api<{ items: PublicMenuItem[]; tabs: ProductTabDto[]; serverTime?: number; sale?: PublicSaleInfo | null; nextSaleAt?: number | null }>(`/public/shops/${shop.id}/menu`)
+        .then((r) => {
+          if (!alive) return;
+          setTabs(r.tabs ?? []);
+          setItems(r.items);
+          setSale(r.sale ?? null);
+          setError(false);
+          const skew = r.serverTime ? r.serverTime - Date.now() : 0;
+          const edges = [r.sale?.endsAt, r.nextSaleAt].filter((t): t is number => typeof t === "number").map((t) => t - skew - Date.now());
+          const wait = Math.min(60_000, Math.max(2_000, edges.length ? Math.min(...edges) + 500 : 60_000));
+          timer = setTimeout(load, wait);
+        })
+        .catch(() => {
+          if (!alive) return;
+          setError((e) => e || true);
+          timer = setTimeout(load, 60_000);
+        });
+    };
+    load();
+    return () => {
+      alive = false;
+      if (timer) clearTimeout(timer);
+    };
+  }, [open, shop.id]);
   return (
     <Card className="overflow-hidden">
       <div className="flex flex-wrap items-center">
@@ -67,7 +89,17 @@ export function ShopMenu({ shop, defaultOpen = false }: { shop: PublicShopDto; d
       {open && (
         <CardContent className="flex flex-col gap-3 border-t border-border pt-3">
           {shop.description && <p className="whitespace-pre-wrap break-words text-sm text-muted-foreground">{shop.description}</p>}
-          {error && <p className="text-sm text-muted-foreground">メニューを読み込めませんでした</p>}
+          {sale && (
+            <div className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-sm" role="status">
+              <Tag className="mt-0.5 size-4 shrink-0 text-destructive" />
+              <p className="min-w-0 break-words">
+                <span className="font-bold text-destructive">{sale.name}</span>
+                <span className="ml-1.5">{sale.method === "PERCENT" ? `対象の商品が${sale.value}%引き` : `対象の商品が${money(sale.value)}引き`}</span>
+                {sale.endsAt && <span className="ml-1.5 text-muted-foreground">{new Date(sale.endsAt).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" })}まで</span>}
+              </p>
+            </div>
+          )}
+          {error && !items && <p className="text-sm text-muted-foreground">メニューを読み込めませんでした</p>}
           {!items && !error && (
             <ul className="grid gap-2.5 sm:grid-cols-2" aria-busy="true" aria-label="読み込み中">
               {[0, 1, 2, 3].map((i) => (

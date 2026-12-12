@@ -1,3 +1,5 @@
+import { SendMessageDialog } from "@/components/SendMessageDialog";
+import { MessageSquare } from "lucide-react";
 import { PageSkeleton } from "@/components/ui/skeleton";
 import { CALL_TAG_MAX } from "@shared/callTag";
 import { ChefHat, Check, HandPlatter, Pencil, Undo2 } from "lucide-react";
@@ -23,12 +25,14 @@ function OrderCard({
   now,
   onMove,
   onRenumber,
+  onMessage,
   busy,
 }: {
   o: TrackedOrderDto;
   now: number;
   onMove: (id: string, s: "PREPARING" | "READY" | "DONE") => void;
   onRenumber: (id: string, callNo: string) => Promise<boolean>;
+  onMessage: (o: TrackedOrderDto) => void;
   busy: boolean;
 }) {
   const ready = o.status === "READY";
@@ -79,6 +83,9 @@ function OrderCard({
           </li>
         ))}
       </ul>
+      <button type="button" onClick={() => onMessage(o)} className="inline-flex items-center gap-1 self-start rounded-full bg-accent px-2.5 py-1 text-xs font-semibold">
+        <MessageSquare className="size-3.5" /> お客様へメッセージ
+      </button>
       {ready ? (
         <div className="flex gap-2">
           <Button className="flex-1" onClick={() => onMove(o.orderId, "DONE")} disabled={busy}>
@@ -105,6 +112,7 @@ export function OrdersBoard({ shopId }: { shopId: string }) {
   const [now, setNow] = useState(Date.now());
   const [offline, setOffline] = useState(false);
   const move = useAction();
+  const [msg, setMsg] = useState<TrackedOrderDto | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -155,6 +163,7 @@ export function OrdersBoard({ shopId }: { shopId: string }) {
   const ready = (orders ?? []).filter((o) => o.status === "READY");
   return (
     <div className="flex flex-col gap-3">
+      <SendMessageDialog shopId={shopId} orderId={msg?.orderId ?? null} label={msg ? `呼び出し${msg.callNo}番` : undefined} onClose={() => setMsg(null)} />
       {offline && <p role="status" className="rounded-xl bg-amber-100 px-3 py-2 text-sm font-medium text-amber-900">通信できません。表示は最新でない可能性があります</p>}
       <ErrorText message={move.error} />
       {orders === null && <PageSkeleton />}
@@ -163,14 +172,14 @@ export function OrdersBoard({ shopId }: { shopId: string }) {
           <h2 className="flex items-center gap-2 text-base font-bold">
             <ChefHat className="size-5" /> 調理中 <Badge variant="muted">{preparing.length}</Badge>
           </h2>
-          <div className="grid gap-2 sm:grid-cols-2">{preparing.map((o) => <OrderCard key={o.orderId} o={o} now={now} onMove={onMove} onRenumber={onRenumber} busy={move.pending} />)}</div>
+          <div className="grid gap-2 sm:grid-cols-2">{preparing.map((o) => <OrderCard key={o.orderId} o={o} now={now} onMove={onMove} onRenumber={onRenumber} onMessage={setMsg} busy={move.pending} />)}</div>
           {orders && preparing.length === 0 && <p className="text-sm text-muted-foreground">調理中の注文はありません</p>}
         </section>
         <section aria-label="提供可能" className="flex flex-col gap-2">
           <h2 className="flex items-center gap-2 text-base font-bold">
             <HandPlatter className="size-5" /> 提供可能 <Badge>{ready.length}</Badge>
           </h2>
-          <div className="grid gap-2 sm:grid-cols-2">{ready.map((o) => <OrderCard key={o.orderId} o={o} now={now} onMove={onMove} onRenumber={onRenumber} busy={move.pending} />)}</div>
+          <div className="grid gap-2 sm:grid-cols-2">{ready.map((o) => <OrderCard key={o.orderId} o={o} now={now} onMove={onMove} onRenumber={onRenumber} onMessage={setMsg} busy={move.pending} />)}</div>
           {orders && ready.length === 0 && <p className="text-sm text-muted-foreground">お渡し待ちの注文はありません</p>}
         </section>
       </div>

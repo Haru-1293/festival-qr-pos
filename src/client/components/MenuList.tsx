@@ -87,6 +87,20 @@ function AllergenFilter({ value, onChange }: { value: AllergenKey[]; onChange: (
 }
 
 /** メニューの一覧。画像・名前・価格・アレルゲンのロゴだけを出し、名前を押すと詳細のポップアップが開く */
+/** 値下げ中は、定価に取り消し線を引いて、値下げ後の価格を赤で出す */
+export function PriceTag({ it, money, className, inline }: { it: PublicMenuItem; money: Money; className?: string; inline?: boolean }) {
+  if (it.price === null) return null;
+  if (it.salePrice === null) return <span className={cn("whitespace-nowrap font-bold", !inline && "block text-right", className)}>{money(it.price)}</span>;
+  const pct = it.price > 0 ? Math.round(((it.price - it.salePrice) / it.price) * 100) : 0;
+  return (
+    <span className={cn(inline ? "inline-flex items-baseline gap-1.5" : "flex flex-col items-end", className)} aria-label={`値下げ中 ${money(it.salePrice)}(定価 ${money(it.price)})`}>
+      <span className="text-xs text-muted-foreground line-through">{money(it.price)}</span>
+      <span className="whitespace-nowrap font-extrabold text-destructive">{money(it.salePrice)}</span>
+      {!inline && pct > 0 && <span className="rounded bg-destructive px-1 text-[10px] font-bold leading-4 text-destructive-foreground">{pct}%OFF</span>}
+    </span>
+  );
+}
+
 export function MenuList({ items, tabs = [], money, cart }: { items: PublicMenuItem[]; tabs?: ProductTabDto[]; money: Money; cart?: MenuCart }) {
   // 商品一覧のタブが2つ以上あるときだけ、タブで切り替える(標準の「商品一覧」にはタブのない商品とセット)
   const [tab, setTab] = useState<string | null>(null);
@@ -124,7 +138,7 @@ export function MenuList({ items, tabs = [], money, cart }: { items: PublicMenuI
               {it.kind === "SET" ? <SetSummary segments={it.segments ?? []} /> : <AllergenIcons keys={it.allergens} className="mt-1 block" />}
               {cart && <AddToCartButton it={it} mc={cart} onPickSet={setPicking} />}
             </div>
-            <p className={cn("shrink-0 whitespace-nowrap font-bold", it.soldOut && "text-foreground/70")}>{it.price === null ? "" : money(it.price)}</p>
+            <PriceTag it={it} money={money} className={cn("shrink-0", it.soldOut && "text-foreground/70")} />
           </li>
         ))}
       </ul>
@@ -170,7 +184,7 @@ function ItemDialog({ item, money, avoid, onClose }: { item: PublicMenuItem | nu
                 <div className="min-w-0">
                   <DialogTitle className="break-words text-lg">{item.name}</DialogTitle>
                   <p className="mt-0.5 text-base font-bold">
-                    {item.price !== null && money(item.price)}
+                    {item.price !== null && <PriceTag it={item} money={money} inline />}
                     {item.kind === "SET" && <span className="ml-1 text-xs font-medium text-muted-foreground">(標準価格)</span>}
                   </p>
                   {item.soldOut && <Badge variant="destructive">売り切れ</Badge>}

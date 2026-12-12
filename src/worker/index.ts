@@ -5,6 +5,7 @@ import { HTTPException } from "hono/http-exception";
 import { secureHeaders } from "hono/secure-headers";
 import { z } from "zod";
 import type { AppEnv, Bindings } from "./env";
+import { processSaleNotices } from "./lib/saleNotice";
 import { processLegalNotices } from "./lib/legalNotice";
 import { ApiError } from "./lib/errors";
 import { configurePbkdf2 } from "./lib/crypto";
@@ -21,6 +22,8 @@ import { discountRoutes, shopCouponRoutes } from "./routes/discounts";
 import { reportRoutes } from "./routes/reports";
 import { orderRoutes } from "./routes/orders";
 import { pushRoutes } from "./routes/push";
+import { notificationRoutes } from "./routes/notifications";
+import { noticeRoutes } from "./routes/notices";
 import { publicRoutes } from "./routes/public";
 import { emergencyStop } from "./lib/emergency";
 import { refundRoutes } from "./routes/refunds";
@@ -72,6 +75,8 @@ const api = new Hono<AppEnv>()
   .route("/reports", reportRoutes)
   .route("/orders", orderRoutes)
   .route("/push", pushRoutes)
+  .route("/notifications", notificationRoutes)
+  .route("/notices", noticeRoutes)
   .route("/public", publicRoutes)
   .get("/health", (c) => c.json({ ok: true, time: Date.now() }));
 
@@ -97,5 +102,7 @@ export default {
   // 定期実行(wrangler.jsonc の triggers.crons): 送る時刻になった規約更新のお知らせを送る
   async scheduled(_event: ScheduledController, env: Bindings, ctx: ExecutionContext) {
     ctx.waitUntil(processLegalNotices(env).catch((e) => console.error("legal notice failed", e)));
+    // 開始時刻になった「通知する」値下げのお知らせ
+    ctx.waitUntil(processSaleNotices(env).catch((e) => console.error("sale notice failed", e)));
   },
 };

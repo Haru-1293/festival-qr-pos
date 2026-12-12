@@ -5,7 +5,7 @@ import type { AppEnv } from "../env";
 import { auditStmtIfExists } from "../lib/audit";
 import { badRequest, conflict, forbidden, notFound } from "../lib/errors";
 import { orderNo } from "../lib/order";
-import { notifyOrderReady } from "../lib/webpush";
+import { notifyOrderReady } from "../lib/notify";
 import { callLabelSql, isCallNoActive } from "../lib/callno";
 import { normalizeCallTag, splitCallTag } from "@shared/callTag";
 import { auditStmtIfExists as auditIfExists } from "../lib/audit";

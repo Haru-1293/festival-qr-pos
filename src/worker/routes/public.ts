@@ -3,6 +3,8 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { menuImageCacheKey } from "../lib/menuImages";
 import { loadSets } from "../lib/sets";
+import { loadRunningCut } from "../lib/catalog";
+import { cutAmount } from "@shared/pricing";
 import type { CallBoardDto, PublicMenuItem, PublicShopDto } from "@shared/api";
 import type { AppEnv } from "../env";
 import { notFound } from "../lib/errors";
@@ -30,15 +32,17 @@ export const publicRoutes = new Hono<AppEnv>()
     const db = c.env.DB;
     const shop = await db.prepare("SELECT display_name FROM shops WHERE id = ? AND status = 'ACTIVE'").bind(shopId).first<{ display_name: string }>();
     if (!shop) throw notFound("店舗が見つかりません");
+    const now = Date.now();
+    const cut = await loadRunningCut(db, shopId, now);
     const [products, sets] = await Promise.all([
       db
         .prepare(
-          `SELECT id, name, price, description, image_key, manual_sold_out, track_stock, stock_qty, (allergens | (allergens_ext << 7)) AS allergens, sale_mode, tab_id FROM products
+          `SELECT id, name, price, description, image_key, manual_sold_out, track_stock, stock_qty, discountable, (allergens | (allergens_ext << 7)) AS allergens, sale_mode, tab_id FROM products
             WHERE shop_id = ? AND status = 'ACTIVE' ORDER BY sort_order, created_at`,
         )
         .bind(shopId)
-        .all<{ id: string; name: string; price: number | null; description: string | null; image_key: string | null; manual_sold_out: number; track_stock: number; stock_qty: number | null; allergens: number; sale_mode: string; tab_id: string | null }>(),
-      loadSets(db, shopId, { cut: null, posOnly: true }),
+        .all<{ id: string; name: string; price: number | null; description: string | null; image_key: string | null; manual_sold_out: number; track_stock: number; stock_qty: number | null; allergens: number; sale_mode: string; tab_id: string | null; discountable: number }>(),
+      loadSets(db, shopId, { cut, posOnly: true }),
     ]);
     // セットの選択肢の説明・画像・アレルゲンは、元の商品から引く(セット限定の商品も含む)
     const byId = new Map(products.results.map((p) => [p.id, p]));
@@ -51,6 +55,7 @@ export const publicRoutes = new Hono<AppEnv>()
           id: p.id,
           name: p.name,
           price: p.price,
+          salePrice: cut && p.discountable === 1 && cutAmount(p.price!, cut) > 0 ? p.price! - cutAmount(p.price!, cut) : null,
           description: p.description,
           imageUrl: menuImageUrl(p.image_key),
           soldOut: p.manual_sold_out === 1 || (p.track_stock === 1 && (p.stock_qty ?? 0) <= 0),
@@ -62,6 +67,7 @@ export const publicRoutes = new Hono<AppEnv>()
         id: s.id,
         name: s.name,
         price: s.price,
+        salePrice: s.cutAmount > 0 ? s.price - s.cutAmount : null,
         description: s.description,
         imageUrl: s.imageUrl,
         soldOut: s.manualSoldOut,
@@ -90,7 +96,19 @@ export const publicRoutes = new Hono<AppEnv>()
     ];
     c.header("Cache-Control", "public, max-age=15");
     const { results: tabs } = await db.prepare("SELECT id, name FROM product_tabs WHERE shop_id = ? ORDER BY sort_order, created_at").bind(shopId).all<{ id: string; name: string }>();
-    return c.json({ shopName: shop.display_name, items, tabs });
+    // 次に始まる予約済みの値下げ(お客さん側の自動切り替え用に、時刻だけ返す)
+    const next = await db
+      .prepare("SELECT MIN(starts_at) AS t FROM shop_price_cuts WHERE shop_id = ? AND status = 'ACTIVE' AND starts_at > ?")
+      .bind(shopId, now)
+      .first<{ t: number | null }>();
+    return c.json({
+      shopName: shop.display_name,
+      items,
+      tabs,
+      serverTime: now,
+      sale: cut ? { name: cut.name, method: cut.method, value: cut.value, endsAt: cut.endsAt } : null,
+      nextSaleAt: next?.t ?? null,
+    });
   })
   // アレルゲンの画像(公開。静的ファイルをキャッシュ時間つきで配る。時間は全体管理者の設定で、既定は48時間)
   .get("/allergen-images/:key", zValidator("param", z.object({ key: z.string().regex(/^[a-z_]+\.png$/) })), async (c) => {

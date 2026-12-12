@@ -7,6 +7,7 @@ import type { AppEnv } from "../env";
 import { auditStmt, auditStmtIfExists } from "../lib/audit";
 import { bumpCatalogStmt, loadProducts, loadRunningCut, toCutDto } from "../lib/catalog";
 import { badRequest, conflict, notFound } from "../lib/errors";
+import { processSaleNotices } from "../lib/saleNotice";
 import { newId } from "../lib/ids";
 import { zv as zValidator } from "../lib/validate";
 import { assertShopAccess, requireAuth, requireRole } from "../middleware/auth";
@@ -441,6 +442,8 @@ export const catalogRoutes = new Hono<AppEnv>()
           value: z.number().int("整数で入力してください").min(1, "1以上にしてください").max(1_000_000),
           startsAt: z.number().int().nullable().optional(),
           endsAt: z.number().int().nullable().optional(),
+          /** お客様へセールとして通知する(アプリの通知一覧 + プッシュ)。開始時刻になったら送る */
+          notify: z.boolean().default(false),
         })
         .refine((b) => b.method !== "PERCENT" || b.value <= 100, { message: "割合は100%以下にしてください", path: ["value"] })
         .refine((b) => !b.startsAt || !b.endsAt || b.endsAt > b.startsAt, { message: "終了は開始より後にしてください", path: ["endsAt"] }),
@@ -462,17 +465,19 @@ export const catalogRoutes = new Hono<AppEnv>()
           db.prepare("UPDATE shop_price_cuts SET status = 'ENDED' WHERE shop_id = ? AND status = 'ACTIVE' AND ends_at IS NOT NULL AND ends_at <= ?").bind(shopId, now),
           db
             .prepare(
-              `INSERT INTO shop_price_cuts (id, shop_id, name, method, value, starts_at, ends_at, status, created_at, created_by)
-               VALUES (?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?)`,
+              `INSERT INTO shop_price_cuts (id, shop_id, name, method, value, starts_at, ends_at, status, created_at, created_by, notify)
+               VALUES (?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?)`,
             )
-            .bind(id, shopId, b.name, b.method, b.value, b.startsAt ?? null, b.endsAt ?? null, now, auth.userId),
+            .bind(id, shopId, b.name, b.method, b.value, b.startsAt ?? null, b.endsAt ?? null, now, auth.userId, b.notify ? 1 : 0),
           bumpCatalogStmt(db, shopId),
-          auditStmt(db, { actor: auth, action: "price_cut.create", targetType: "shop", targetId: shopId, after: { id, name: b.name, method: b.method, value: b.value, startsAt: b.startsAt ?? null, endsAt: b.endsAt ?? null } }),
+          auditStmt(db, { actor: auth, action: "price_cut.create", targetType: "shop", targetId: shopId, after: { id, name: b.name, method: b.method, value: b.value, startsAt: b.startsAt ?? null, endsAt: b.endsAt ?? null, notify: b.notify } }),
         ]);
       } catch (e) {
         if (String(e).includes("UNIQUE")) throw conflict("すでに値下げが設定されています。先に停止してください", "PRICE_CUT_EXISTS");
         throw e;
       }
+      // 通知する設定で、もう始まっているなら、すぐに送る(開始が先のときは、定期実行が開始時刻に送る)
+      if (b.notify && (!b.startsAt || b.startsAt <= now)) c.executionCtx.waitUntil(processSaleNotices(c.env, now, new URL(c.req.url).origin));
       return c.json({ id }, 201);
     },
   )

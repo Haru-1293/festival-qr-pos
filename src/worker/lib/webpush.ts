@@ -2,7 +2,6 @@ import type { Bindings } from "../env";
 import { fromBase64Url, toBase64Url } from "./crypto";
 import { getSetting } from "./settings";
 import { openText, sealText, vaultSecret } from "./vault";
-import { callLabelSql } from "./callno";
 
 /**
  * Web Push(RFC 8030 / VAPID RFC 8292 / 暗号化 RFC 8291 aes128gcm)。外部ライブラリなしで WebCrypto だけで実装する。
@@ -98,6 +97,14 @@ export interface PushSubscriptionRow {
   p256dh: string;
   auth: string;
 }
+/** VAPID の sub(連絡先)。リクエストがあればそのサイト、定期実行ではメールの設定のURL */
+export async function pushSubject(env: Bindings, origin?: string): Promise<string> {
+  if (origin?.startsWith("https://")) return origin;
+  const base = await getSetting<string>(env.DB, "mail.public_base_url", "");
+  if (typeof base === "string" && base.startsWith("https://")) return new URL(base).origin;
+  return "mailto:noreply@example.com";
+}
+
 export interface PushMessage {
   title: string;
   body: string;
@@ -147,32 +154,3 @@ export async function sendPush(env: Bindings, vapid: Vapid, sub: PushSubscriptio
     return false;
   }
 }
-
-/** 注文が「呼び出し(提供可能)」になったとき、その注文のお客様の端末へ通知する。店舗が通知をオフなら何もしない */
-export async function notifyOrderReady(env: Bindings, shopId: string, orderId: string, origin: string): Promise<void> {
-  try {
-    const db = env.DB;
-    const row = await db
-      .prepare(
-        `SELECT w.owner_user_id AS user_id, s.display_name, s.use_push, ${callLabelSql("t")} AS label
-           FROM orders o JOIN wallets w ON w.id = o.wallet_id JOIN shops s ON s.id = o.shop_id JOIN order_tracking t ON t.order_id = o.id
-          WHERE o.id = ? AND o.shop_id = ?`,
-      )
-      .bind(orderId, shopId)
-      .first<{ user_id: string | null; display_name: string; use_push: number; label: string | null }>();
-    if (!row || row.use_push !== 1 || !row.user_id) return;
-    const { results } = await db.prepare("SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ?").bind(row.user_id).all<PushSubscriptionRow>();
-    if (results.length === 0) return;
-    const vapid = await getVapid(env);
-    const msg: PushMessage = {
-      title: `${row.display_name}: できあがりました`,
-      body: row.label ? `呼び出し番号 ${row.label} の商品をお受け取りください` : "ご注文の商品をお受け取りください",
-      url: "/my",
-      tag: `order-${orderId}`,
-    };
-    await Promise.all(results.map((s) => sendPush(env, vapid, s, msg, origin)));
-  } catch (e) {
-    console.error("notifyOrderReady failed", e instanceof Error ? e.message : e);
-  }
-}
-

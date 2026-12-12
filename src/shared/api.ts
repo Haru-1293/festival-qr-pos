@@ -836,6 +836,8 @@ export interface PublicMenuItem {
   id: string;
   name: string;
   price: number | null;
+  /** 値下げ中の価格(値下げがなければ null。price は定価) */
+  salePrice: number | null;
   description: string | null;
   imageUrl: string | null;
   soldOut: boolean;
@@ -844,6 +846,13 @@ export interface PublicMenuItem {
   allergens: AllergenKey[];
   /** セットの内訳(お客さん向けの表示用) */
   segments?: PublicMenuSegment[];
+}
+
+export interface PublicSaleInfo {
+  name: string;
+  method: "PERCENT" | "FIXED";
+  value: number;
+  endsAt: number | null;
 }
 
 export interface PublicMenuSegment {

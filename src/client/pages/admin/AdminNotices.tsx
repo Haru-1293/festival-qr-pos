@@ -1,0 +1,81 @@
+import { useEffect, useState } from "react";
+import { NOTIFY_BODY_MAX } from "@shared/notifications";
+import { NewsComposer } from "@/components/NewsComposer";
+import { ErrorText, Field } from "@/components/Shell";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { api } from "@/lib/api";
+import { useAction } from "@/lib/useAction";
+
+interface Cust {
+  id: string;
+  nickname: string;
+  loginId: string | null;
+}
+
+/** 運営(全体管理者)のお知らせ: 全員向けと、特定のお客様宛てのメッセージ */
+export function AdminNotices() {
+  const [q, setQ] = useState("");
+  const [found, setFound] = useState<Cust[]>([]);
+  const [target, setTarget] = useState<Cust | null>(null);
+  const [body, setBody] = useState("");
+  const [done, setDone] = useState(false);
+  const act = useAction();
+  useEffect(() => {
+    if (!q.trim()) return setFound([]);
+    const t = setTimeout(() => {
+      api<{ users: Cust[] }>(`/admin/users?role=CUSTOMER&limit=8&q=${encodeURIComponent(q.trim())}`)
+        .then((r) => setFound(r.users))
+        .catch(() => setFound([]));
+    }, 300);
+    return () => clearTimeout(t);
+  }, [q]);
+  const send = () =>
+    void act.run(async () => {
+      await api("/notices/admin/message", { body: { userId: target!.id, body } });
+      setDone(true);
+      setBody("");
+    });
+  return (
+    <div className="flex flex-col gap-4">
+      <NewsComposer base="/notices/admin/news" heading="運営からのお知らせ(全員向け)" description="お客様全員の通知一覧に載ります。お客様は設定でオフにできます。" />
+      <Card>
+        <CardHeader>
+          <CardTitle>お客様へ個別のメッセージ</CardTitle>
+          <CardDescription>特定のお客様だけに送ります(必須の通知。返信はできません)。</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          {target ? (
+            <p className="flex items-center justify-between rounded-lg bg-muted px-3 py-2 text-sm">
+              <span className="font-semibold">{target.nickname}</span>
+              <button className="text-xs underline" onClick={() => { setTarget(null); setDone(false); }}>変更</button>
+            </p>
+          ) : (
+            <>
+              <Field label="お客様を探す(ニックネーム・ID)">
+                <Input value={q} onChange={(e) => setQ(e.target.value)} />
+              </Field>
+              {found.map((u) => (
+                <button key={u.id} className="rounded-lg border border-border px-3 py-2 text-left text-sm" onClick={() => { setTarget(u); setFound([]); setQ(""); }}>
+                  {u.nickname} <span className="text-xs text-muted-foreground">{u.loginId ?? ""}</span>
+                </button>
+              ))}
+            </>
+          )}
+          {target && (
+            <>
+              <Textarea value={body} onChange={(e) => setBody(e.target.value)} maxLength={NOTIFY_BODY_MAX} rows={4} aria-label="メッセージ" />
+              <ErrorText message={act.error} />
+              {done && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-700">送信しました</p>}
+              <Button disabled={act.pending || !body.trim()} onClick={send}>
+                {act.pending ? "送信中…" : "送信する"}
+              </Button>
+            </>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

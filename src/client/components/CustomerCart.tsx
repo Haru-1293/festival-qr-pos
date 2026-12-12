@@ -17,8 +17,8 @@ export function publicSetToDto(it: PublicMenuItem): SetDto {
     id: it.id,
     name: it.name,
     price: it.price ?? 0,
-    salePrice: it.price ?? 0,
-    cutAmount: 0,
+    salePrice: it.salePrice ?? it.price ?? 0,
+    cutAmount: it.salePrice !== null && it.price !== null ? it.price - it.salePrice : 0,
     description: it.description,
     imageUrl: it.imageUrl,
     status: "ACTIVE",
@@ -49,12 +49,12 @@ export function useMenuCart(shopId: string, items: PublicMenuItem[] | null) {
     for (const it of items ?? []) for (const g of it.segments ?? []) for (const x of g.items) m.set(x.productId, { name: x.name, surcharge: x.surcharge });
     return m;
   }, [items]);
-  /** 1点あたりの目安の金額(セットは追加料金を含む。値下げ・割引は反映しない) */
+  /** 1点あたりの目安の金額(セットは追加料金を含む。値下げは反映・割引は反映しない) */
   const unit = (l: CartLine): number => {
     const it = byId.get(l.setId ?? l.productId ?? "");
     if (!it) return 0;
     const sur = Object.values(l.picks ?? {}).flat().reduce((a, pid) => a + (segItem.get(pid)?.surcharge ?? 0), 0);
-    return (it.price ?? 0) + sur;
+    return (it.salePrice ?? it.price ?? 0) + sur;
   };
   const count = cart.cart.reduce((a, l) => a + l.quantity, 0);
   const total = cart.cart.reduce((a, l) => a + unit(l) * l.quantity, 0);
