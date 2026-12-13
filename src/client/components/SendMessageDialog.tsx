@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react";
-import { NOTIFY_BODY_MAX } from "@shared/notifications";
+import { lazy, Suspense, useEffect, useState } from "react";
+import { NEWS_BODY_MAX } from "@shared/notifications";
 import { ErrorText } from "@/components/Shell";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import { useAction } from "@/lib/useAction";
+
+const MarkdownEditor = lazy(() => import("@/components/MarkdownEditor").then((m) => ({ default: m.MarkdownEditor })));
 
 export const MESSAGE_TEMPLATES = ["ご注文ができあがりました。受け渡し口までお越しください。", "ご注文の商品をお渡しできます。お近くの店員にお声がけください。", "申し訳ありません、ご注文について確認したいことがあります。店舗までお越しください。"];
 
@@ -44,12 +45,14 @@ export function SendMessageDialog({ shopId, orderId, label, onClose }: { shopId:
                 </button>
               ))}
             </div>
-            <Textarea value={body} onChange={(e) => setBody(e.target.value)} maxLength={NOTIFY_BODY_MAX} rows={4} placeholder="メッセージ" aria-label="メッセージ" />
+            <Suspense fallback={<p className="text-sm text-muted-foreground">エディタを読み込み中…</p>}>
+              <MarkdownEditor value={body} onChange={setBody} height="240px" />
+            </Suspense>
             <p className="text-right text-xs text-muted-foreground">
-              {body.length}/{NOTIFY_BODY_MAX}
+              {body.length}/{NEWS_BODY_MAX}(Markdownで書けます)
             </p>
             <ErrorText message={act.error} />
-            <Button disabled={act.pending || body.trim().length === 0} onClick={send}>
+            <Button disabled={act.pending || body.trim().length === 0 || body.length > NEWS_BODY_MAX} onClick={send}>
               {act.pending ? "送信中…" : "送信する"}
             </Button>
           </>

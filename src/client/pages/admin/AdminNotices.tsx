@@ -1,13 +1,14 @@
-import { useState } from "react";
-import { NOTIFY_BODY_MAX } from "@shared/notifications";
+import { lazy, Suspense, useState } from "react";
+import { NEWS_BODY_MAX } from "@shared/notifications";
 import { NewsComposer } from "@/components/NewsComposer";
 import { ErrorText, Field } from "@/components/Shell";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import { useAction } from "@/lib/useAction";
+
+const MarkdownEditor = lazy(() => import("@/components/MarkdownEditor").then((m) => ({ default: m.MarkdownEditor })));
 
 interface Cust {
   id: string;
@@ -22,6 +23,7 @@ export function AdminNotices() {
   const [target, setTarget] = useState<Cust | null>(null);
   const [body, setBody] = useState("");
   const [done, setDone] = useState(false);
+  const [editorKey, setEditorKey] = useState(0);
   const act = useAction();
   // D1 の読み取りを減らすため、検索は「検索ボタン」か Enter を押したときだけ行う
   const [searching, setSearching] = useState(false);
@@ -43,6 +45,7 @@ export function AdminNotices() {
       await api("/notices/admin/message", { body: { userId: target!.id, body } });
       setDone(true);
       setBody("");
+      setEditorKey((k) => k + 1);
     });
   return (
     <div className="flex flex-col gap-4">
@@ -84,10 +87,13 @@ export function AdminNotices() {
           )}
           {target && (
             <>
-              <Textarea value={body} onChange={(e) => setBody(e.target.value)} maxLength={NOTIFY_BODY_MAX} rows={4} aria-label="メッセージ" />
+              <Suspense fallback={<p className="text-sm text-muted-foreground">エディタを読み込み中…</p>}>
+                <MarkdownEditor key={editorKey} value={body} onChange={setBody} height="240px" />
+              </Suspense>
+              <p className="text-right text-xs text-muted-foreground">{body.length}/{NEWS_BODY_MAX}(Markdownで書けます)</p>
               <ErrorText message={act.error} />
               {done && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-700">送信しました</p>}
-              <Button disabled={act.pending || !body.trim()} onClick={send}>
+              <Button disabled={act.pending || !body.trim() || body.length > NEWS_BODY_MAX} onClick={send}>
                 {act.pending ? "送信中…" : "送信する"}
               </Button>
             </>

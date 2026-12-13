@@ -53,7 +53,7 @@ export function Notifications() {
                       {n.unread && <span className="rounded-full bg-red-600 px-1.5 text-[10px] font-bold text-white">NEW</span>}
                     </span>
                     <span className="block break-words text-sm font-bold">{n.title}</span>
-                    {n.kind === "SHOP_NEWS" || n.kind === "ADMIN_NEWS" ? (
+                    {n.kind === "SHOP_NEWS" || n.kind === "ADMIN_NEWS" || n.kind === "SHOP_MESSAGE" || n.kind === "ADMIN_MESSAGE" ? (
                       <span className="mt-1 block text-sm [&_.legal-doc]:text-sm [&_.legal-doc]:leading-relaxed [&_.legal-doc_h1]:text-lg [&_.legal-doc_h2]:text-base [&_.legal-doc_h2]:mt-3">
                         <MarkdownView source={n.body} />
                       </span>

@@ -38,9 +38,8 @@ export interface NotificationPrefDto extends NotificationKindInfo {
 }
 
 export const NOTIFY_TITLE_MAX = 60;
-export const NOTIFY_BODY_MAX = 300;
 
-/** 全員向けのお知らせの本文(Markdown)の上限。個別メッセージは NOTIFY_BODY_MAX */
+/** お知らせ・メッセージの本文(Markdown)の上限 */
 export const NEWS_BODY_MAX = 2000;
 
 /** Markdown をプッシュ通知用の素のテキストにする(記号を外し、リンクは文字だけ、改行は空白に) */

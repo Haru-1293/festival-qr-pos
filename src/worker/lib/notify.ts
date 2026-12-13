@@ -35,7 +35,7 @@ export async function notifyUser(
     .run();
   if (o.push === false) return { id, pushed: 0 };
   const { results } = await env.DB.prepare("SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ?").bind(o.userId).all<PushSubscriptionRow>();
-  const pushed = await pushTo(env, results, { title: o.title, body: clip(o.body, 120), url, tag: `n-${id}` }, o.origin).catch(() => 0);
+  const pushed = await pushTo(env, results, { title: o.title, body: clip(markdownToPlain(o.body), 120), url, tag: `n-${id}` }, o.origin).catch(() => 0);
   return { id, pushed };
 }
 
