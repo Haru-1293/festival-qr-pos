@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { NOTIFY_BODY_MAX } from "@shared/notifications";
 import { NewsComposer } from "@/components/NewsComposer";
 import { ErrorText, Field } from "@/components/Shell";
@@ -23,15 +23,21 @@ export function AdminNotices() {
   const [body, setBody] = useState("");
   const [done, setDone] = useState(false);
   const act = useAction();
-  useEffect(() => {
-    if (!q.trim()) return setFound([]);
-    const t = setTimeout(() => {
-      api<{ users: Cust[] }>(`/admin/users?role=CUSTOMER&limit=8&q=${encodeURIComponent(q.trim())}`)
-        .then((r) => setFound(r.users))
-        .catch(() => setFound([]));
-    }, 300);
-    return () => clearTimeout(t);
-  }, [q]);
+  // D1 の読み取りを減らすため、検索は「検索ボタン」か Enter を押したときだけ行う
+  const [searching, setSearching] = useState(false);
+  const [searched, setSearched] = useState(false);
+  const search = () => {
+    const term = q.trim();
+    if (!term || searching) return;
+    setSearching(true);
+    api<{ users: Cust[] }>(`/admin/users?role=CUSTOMER&limit=8&q=${encodeURIComponent(term)}`)
+      .then((r) => setFound(r.users))
+      .catch(() => setFound([]))
+      .finally(() => {
+        setSearching(false);
+        setSearched(true);
+      });
+  };
   const send = () =>
     void act.run(async () => {
       await api("/notices/admin/message", { body: { userId: target!.id, body } });
@@ -55,10 +61,22 @@ export function AdminNotices() {
           ) : (
             <>
               <Field label="お客様を探す(ニックネーム・ID)">
-                <Input value={q} onChange={(e) => setQ(e.target.value)} />
+                <form
+                  className="flex gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    search();
+                  }}
+                >
+                  <Input value={q} onChange={(e) => { setQ(e.target.value); setSearched(false); }} enterKeyHint="search" />
+                  <Button type="submit" disabled={searching || !q.trim()}>
+                    {searching ? "検索中…" : "検索"}
+                  </Button>
+                </form>
               </Field>
+              {searched && found.length === 0 && <p className="text-sm text-muted-foreground">見つかりませんでした</p>}
               {found.map((u) => (
-                <button key={u.id} className="rounded-lg border border-border px-3 py-2 text-left text-sm" onClick={() => { setTarget(u); setFound([]); setQ(""); }}>
+                <button key={u.id} className="rounded-lg border border-border px-3 py-2 text-left text-sm" onClick={() => { setTarget(u); setFound([]); setQ(""); setSearched(false); }}>
                   {u.nickname} <span className="text-xs text-muted-foreground">{u.loginId ?? ""}</span>
                 </button>
               ))}
