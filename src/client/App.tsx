@@ -31,7 +31,8 @@ import {
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { lazyRetry } from "@/lib/lazyRetry";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
-import { loadAnalytics, trackPageView } from "@/lib/analytics";
+import { isTrackablePath } from "@shared/analytics";
+import { loadAnalytics, syncGaIdentity, trackPageView } from "@/lib/analytics";
 import { BrowserRouter, Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { PageSkeleton } from "@/components/ui/skeleton";
@@ -214,14 +215,21 @@ function PrefetchScreens() {
 function Analytics() {
   const { pathname } = useLocation();
   const { settings } = useAuth();
-  const { ga4Id, gtmId } = settings.analytics;
+  const { me } = useAuth();
+  const { ga4Id, gtmId, currency } = settings.analytics;
+  const customerId = me?.user.role === "CUSTOMER" ? me.user.id : null;
   useEffect(() => {
-    const ids = { ga4Id, gtmId };
+    const ids = { ga4Id, gtmId, currency };
     loadAnalytics(ids, pathname);
     // タイトルが画面に合うのを待ってから送る
     const t = window.setTimeout(() => trackPageView(ids, pathname), 300);
-    return () => window.clearTimeout(t);
-  }, [pathname, ga4Id, gtmId]);
+    // ログイン中のお客様は、GA の cookie ができたあとに、クライアントIDを控える(店頭の購入と結びつけるため)
+    const timers = customerId && isTrackablePath(pathname) ? [1500, 6000].map((ms) => window.setTimeout(syncGaIdentity, ms)) : [];
+    return () => {
+      window.clearTimeout(t);
+      timers.forEach((x) => window.clearTimeout(x));
+    };
+  }, [pathname, ga4Id, gtmId, currency, customerId]);
   return null;
 }
 

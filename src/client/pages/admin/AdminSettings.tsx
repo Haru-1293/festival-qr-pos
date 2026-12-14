@@ -73,13 +73,20 @@ function AnalyticsCard() {
   const { refresh } = useAuth();
   const [ga4, setGa4] = useState("");
   const [gtm, setGtm] = useState("");
+  const [currency, setCurrency] = useState("JPY");
+  const [secret, setSecret] = useState("");
+  const [hasSecret, setHasSecret] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const [testResult, setTestResult] = useState<string | null>(null);
   const act = useAction();
+  const test = useAction();
   useEffect(() => {
-    api<{ ga4Id: string | null; gtmId: string | null }>("/admin/settings/analytics")
+    api<{ ga4Id: string | null; gtmId: string | null; currency: string; hasApiSecret: boolean }>("/admin/settings/analytics")
       .then((r) => {
         setGa4(r.ga4Id ?? "");
         setGtm(r.gtmId ?? "");
+        setCurrency(r.currency);
+        setHasSecret(r.hasApiSecret);
       })
       .catch(() => undefined);
   }, []);
@@ -88,7 +95,7 @@ function AnalyticsCard() {
       <CardHeader>
         <CardTitle>アクセス解析(GA4・タグ マネージャー)</CardTitle>
         <CardDescription>
-          IDを入れると、お客様向けの画面(トップ・店舗とメニュー・ログイン・マイページ・呼び出し状況)の閲覧を計測します。運営・店舗・店員・受付の画面と、パスワード再設定の画面は計測しません。送るのは画面のパスだけで、URLの「?」以降や、氏名・残高・注文の中身は送りません。空欄にすると使いません。
+          IDを入れると、お客様向けの画面(トップ・店舗とメニュー・ログイン・マイページ・呼び出し状況)の閲覧と、メニューの表示・カート・チェックアウト・セールなどの操作を計測します。運営・店舗・店員・受付の画面と、パスワード再設定の画面は計測しません。送るのは画面のパスと、商品名・価格・数量などだけで、URLの「?」以降や、氏名・残高は送りません。空欄にすると使いません。
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -97,9 +104,15 @@ function AnalyticsCard() {
           onSubmit={(e) => {
             e.preventDefault();
             void act.run(async () => {
-              const r = await api<{ ga4Id: string | null; gtmId: string | null }>("/admin/settings/analytics", { method: "PUT", body: { ga4Id: ga4.trim(), gtmId: gtm.trim() } });
+              const r = await api<{ ga4Id: string | null; gtmId: string | null; currency: string; hasApiSecret: boolean }>("/admin/settings/analytics", {
+                method: "PUT",
+                body: { ga4Id: ga4.trim(), gtmId: gtm.trim(), currency: currency.trim(), ...(secret.trim() !== "" ? { apiSecret: secret.trim() } : {}) },
+              });
               setGa4(r.ga4Id ?? "");
               setGtm(r.gtmId ?? "");
+              setCurrency(r.currency);
+              setHasSecret(r.hasApiSecret);
+              setSecret("");
               await refresh();
               setNote("保存しました。開いている画面は、読み込み直すと反映されます");
             });
@@ -111,16 +124,39 @@ function AnalyticsCard() {
           <Field label="Google タグ マネージャーのコンテナID" hint="GTM- で始まります(例: GTM-ABC1234)。GA4のタグをGTMの中で管理するときはこちらだけにして、GA4の測定IDは空欄にしてください(二重に計測されます)">
             <Input value={gtm} onChange={(e) => setGtm(e.target.value)} placeholder="GTM-XXXXXXX" autoCapitalize="characters" autoComplete="off" spellCheck={false} />
           </Field>
+          <Field label="通貨コード" hint="GA4の売上の集計に使う、国際的な通貨コード(例: JPY)。ポイントなどの表示名とは別です">
+            <Input value={currency} onChange={(e) => setCurrency(e.target.value.toUpperCase())} maxLength={3} className="w-24" autoComplete="off" spellCheck={false} />
+          </Field>
+          <Field
+            label={`Measurement Protocol の APIシークレット${hasSecret ? "(設定済み)" : ""}`}
+            hint="店のレジで確定した購入・返金(購入・払い戻し・収益・購入者など)を、サーバーからGA4へ送るために必要です。GA4の「データストリーム」→「Measurement Protocol API シークレット」で作成します。空欄のまま保存すると、いまの値を変えません"
+          >
+            <Input type="password" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder={hasSecret ? "変更するときだけ入力" : "未設定(購入・返金はGA4に送られません)"} autoComplete="off" spellCheck={false} />
+          </Field>
           <p className="text-xs text-muted-foreground">
-            GTMの中に、Google以外のサービスのタグ(広告・チャットなど)を入れる場合は、セキュリティ設定(CSP)でその送信先を許可する必要があります。外部へ利用状況を送るので、プライバシーポリシーにも書いてください(「利用規約・プライバシー」の画面で編集できます)。
+            GTMの中に、Google以外のサービスのタグ(広告・チャットなど)を入れる場合は、セキュリティ設定(CSP)でその送信先を許可する必要があります。外部へ利用状況を送るので、プライバシーポリシーにも書いてください(「利用規約・プライバシー」の画面で編集できます)。ログイン中のお客様については、GA4のクライアントIDを控え、店頭での購入と同じ利用者として数えます(退会すると消します)。
           </p>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <Button type="submit" disabled={act.pending}>
               保存
             </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={test.pending || !hasSecret || !ga4}
+              onClick={() =>
+                void test.run(async () => {
+                  const r = await api<{ ok: boolean; messages: { description?: string }[] }>("/admin/settings/analytics/test", { body: {} });
+                  setTestResult(r.ok ? "GA4への送信の形式に問題はありません(テストの購入を検証用の宛先に送りました。集計には入りません)" : `指摘があります: ${r.messages.map((m) => m.description ?? JSON.stringify(m)).join(" / ") || "送信できませんでした"}`);
+                })
+              }
+            >
+              送信を確かめる
+            </Button>
             {note && <span className="text-sm text-muted-foreground">{note}</span>}
           </div>
-          <ErrorText message={act.error} />
+          {testResult && <p className="text-sm">{testResult}</p>}
+          <ErrorText message={act.error ?? test.error} />
         </form>
       </CardContent>
     </Card>

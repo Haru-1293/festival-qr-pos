@@ -849,6 +849,7 @@ export interface PublicMenuItem {
 }
 
 export interface PublicSaleInfo {
+  id: string;
   name: string;
   method: "PERCENT" | "FIXED";
   value: number;

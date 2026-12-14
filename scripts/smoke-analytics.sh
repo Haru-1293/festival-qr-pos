@@ -60,7 +60,7 @@ req $MGR POST /api/auth/login '{"loginId":"mgr-a","password":"mgrpass123"}'; che
 
 echo "== ID設定 =="
 req $ADMIN GET /api/admin/settings/analytics; check "取得" 200
-expect "初期は未設定" "{'ga4Id': None, 'gtmId': None}" "$(body | python3 -I -c "import sys,json;print(json.load(sys.stdin))")"
+expect "初期は未設定" "{'ga4Id': None, 'gtmId': None, 'currency': 'JPY', 'hasApiSecret': False}" "$(body | python3 -I -c "import sys,json;print(json.load(sys.stdin))")"
 req $ANON GET /api/settings/public; expect "公開設定にも未設定で出る" "None" "$(jget "['analytics']['ga4Id']")"
 req $MGR GET /api/admin/settings/analytics; check "店舗責任者は読めない" 403
 req $MGR PUT /api/admin/settings/analytics '{"ga4Id":"G-ABC123DEF4","gtmId":null}'; check "店舗責任者は変えられない" 403

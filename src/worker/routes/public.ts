@@ -106,7 +106,7 @@ export const publicRoutes = new Hono<AppEnv>()
       items,
       tabs,
       serverTime: now,
-      sale: cut ? { name: cut.name, method: cut.method, value: cut.value, endsAt: cut.endsAt } : null,
+      sale: cut ? { id: cut.id, name: cut.name, method: cut.method, value: cut.value, endsAt: cut.endsAt } : null,
       nextSaleAt: next?.t ?? null,
     });
   })

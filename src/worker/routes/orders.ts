@@ -1,3 +1,4 @@
+import { trackRefund } from "../lib/ga";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { FulfillmentStatus, TrackedOrderDto } from "@shared/api";
@@ -179,6 +180,7 @@ export const orderRoutes = new Hono<AppEnv>()
           },
         },
       );
+      if (out.created) c.executionCtx.waitUntil(trackRefund(c.env, out.result.refundId));
       return c.json(out.result, out.created ? 201 : 200);
     },
   );

@@ -1,7 +1,8 @@
 import { ChevronDown, MapPin, Monitor, Store, Tag } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import type { ProductTabDto, PublicMenuItem, PublicSaleInfo, PublicShopDto } from "@shared/api";
+import { gaItem, setPromotion, trackEvent } from "@/lib/analytics";
 import { CartLauncher, useMenuCart } from "@/components/CustomerCart";
 import { MenuList } from "@/components/MenuList";
 import { Button } from "@/components/ui/button";
@@ -24,9 +25,30 @@ export function ShopMenu({ shop, defaultOpen = false }: { shop: PublicShopDto; d
   const [tabs, setTabs] = useState<ProductTabDto[]>([]);
   const [error, setError] = useState(false);
   const [sale, setSale] = useState<PublicSaleInfo | null>(null);
-  const mc = useMenuCart(shop.id, items);
+  const mc = useMenuCart(shop.id, items, shop.name);
   // お客様がログインしていて、全体管理者がカート入りQRをオンにしているときだけ、カートを使える
   const cartOn = settings.cartOrder && me?.user.role === "CUSTOMER";
+  // GA4: メニューの表示(view_item_list)と、セールの表示(view_promotion)。同じ内容は1回だけ送る
+  const sentList = useRef<string | null>(null);
+  const sentPromo = useRef<string | null>(null);
+  useEffect(() => {
+    setPromotion(shop.id, sale ? { id: sale.id, name: sale.name } : null);
+    if (!items || items.length === 0) return;
+    const shopRef = { id: shop.id, name: shop.name };
+    if (sentList.current !== shop.id) {
+      sentList.current = shop.id;
+      trackEvent("view_item_list", { item_list_id: shop.id, item_list_name: shop.name, items: items.slice(0, 50).map((it, i) => gaItem(it, shopRef, { index: i + 1, list: true })) });
+    }
+    if (sale && sentPromo.current !== sale.id) {
+      sentPromo.current = sale.id;
+      trackEvent("view_promotion", {
+        creative_name: "メニューのセール表示",
+        promotion_id: sale.id,
+        promotion_name: sale.name,
+        items: items.filter((it) => it.salePrice !== null).slice(0, 50).map((it, i) => gaItem(it, shopRef, { index: i + 1, list: true })),
+      });
+    }
+  }, [items, sale, shop.id, shop.name]);
   // 開いている間は、値下げの開始・終了に追いつけるよう、ときどき取り直す(開始・終了の時刻ちょうどにも取り直す)
   useEffect(() => {
     if (!open) return;
@@ -114,7 +136,7 @@ export function ShopMenu({ shop, defaultOpen = false }: { shop: PublicShopDto; d
             </ul>
           )}
           {items?.length === 0 && <p className="text-sm text-muted-foreground">メニューは準備中です</p>}
-          {items && items.length > 0 && <MenuList items={items} tabs={tabs} money={money} cart={cartOn ? mc : undefined} />}
+          {items && items.length > 0 && <MenuList items={items} tabs={tabs} money={money} cart={cartOn ? mc : undefined} shop={{ id: shop.id, name: shop.name }} />}
           {cartOn && items && items.length > 0 && <CartLauncher shopId={shop.id} shopName={shop.name} mc={mc} />}
         </CardContent>
       )}

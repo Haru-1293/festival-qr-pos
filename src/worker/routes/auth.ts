@@ -226,6 +226,18 @@ export const authRoutes = new Hono<AppEnv>()
     const auth = requireAuth(c);
     return c.json(await loadMe(c.env.DB, auth));
   })
+  // お客様のブラウザの GA4 クライアントID・セッションIDを控える(店頭での購入・返金を、同じ利用者のものとして GA4 に送るため)
+  .put(
+    "/analytics-client",
+    zValidator("json", z.object({ clientId: z.string().regex(/^[0-9A-Za-z._-]{1,64}$/), sessionId: z.string().regex(/^[0-9]{1,20}$/).nullable().optional() })),
+    async (c) => {
+      const auth = requireAuth(c);
+      if (auth.role !== "CUSTOMER") return c.json({ ok: true });
+      const b = c.req.valid("json");
+      await c.env.DB.prepare("UPDATE users SET ga_client_id = ?, ga_session_id = ?, ga_synced_at = ? WHERE id = ?").bind(b.clientId, b.sessionId ?? null, Date.now(), auth.userId).run();
+      return c.json({ ok: true });
+    },
+  )
   // 自分のパスワード変更(店員・店舗責任者・全体管理者・顧客)。現在のパスワードが必要
   .post(
     "/change-password",
@@ -270,7 +282,7 @@ export const authRoutes = new Hono<AppEnv>()
       // 残高0の確認は更新と同じ文の中で行う(確認のあとに入金されても退会が通らないように)
       const res = await db
         .prepare(
-          `UPDATE users SET status = 'DELETED', deleted_at = ?
+          `UPDATE users SET status = 'DELETED', deleted_at = ?, ga_client_id = NULL, ga_session_id = NULL
             WHERE id = ? AND role = 'CUSTOMER' AND status = 'ACTIVE'
               AND NOT EXISTS (SELECT 1 FROM wallets w WHERE w.owner_user_id = users.id AND w.balance <> 0)`,
         )

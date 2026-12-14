@@ -1,8 +1,9 @@
+import { getGaSecret, sealGaSecret, sendGa } from "../lib/ga";
 import { vaultSecret } from "../lib/vault";
 import { zv as zValidator } from "../lib/validate";
 import { Hono } from "hono";
 import { z } from "zod";
-import { GA4_ID_RE, GTM_ID_RE } from "@shared/analytics";
+import { CURRENCY_CODE_RE, GA4_ID_RE, GTM_ID_RE } from "@shared/analytics";
 import type { ShopGroupDto, ExpiryPolicy, ReceptionQrIssued, ShopDto } from "@shared/api";
 import { DEFAULT_CURRENCY } from "@shared/currency";
 import { ROLES, SHOP_STATUSES } from "@shared/roles";
@@ -528,8 +529,8 @@ export const adminRoutes = new Hono<AppEnv>()
     resetAllergenImageCacheMemo();
     return c.json({ seconds });
   })
-  // アクセス解析(GA4 / GTM)のID。空欄で無効
-  .get("/settings/analytics", async (c) => c.json(await getAnalytics(c.env.DB)))
+  // アクセス解析(GA4 / GTM)のID。空欄で無効。APIシークレットは保存だけで、画面には返さない(設定済みかどうかだけ返す)
+  .get("/settings/analytics", async (c) => c.json({ ...(await getAnalytics(c.env.DB)), hasApiSecret: (await getGaSecret(c.env)) !== null }))
   .put(
     "/settings/analytics",
     zValidator(
@@ -537,20 +538,39 @@ export const adminRoutes = new Hono<AppEnv>()
       z.object({
         ga4Id: z.string().trim().toUpperCase().refine((v) => v === "" || GA4_ID_RE.test(v), "GA4の測定IDは G- で始まる形式です(例: G-ABC123DEF4)").nullable(),
         gtmId: z.string().trim().toUpperCase().refine((v) => v === "" || GTM_ID_RE.test(v), "タグ マネージャーのIDは GTM- で始まる形式です(例: GTM-ABC1234)").nullable(),
+        currency: z.string().trim().toUpperCase().regex(CURRENCY_CODE_RE, "通貨コードは英大文字3文字です(例: JPY)").default("JPY"),
+        // 省略 = 変更しない / 空 = 削除 / 値 = 保存
+        apiSecret: z.string().trim().max(100).regex(/^[A-Za-z0-9_-]*$/, "APIシークレットの形式が正しくありません").optional(),
       }),
     ),
     async (c) => {
       const auth = requireAuth(c);
       const b = c.req.valid("json");
-      const next = { ga4Id: b.ga4Id || null, gtmId: b.gtmId || null };
+      const next = { ga4Id: b.ga4Id || null, gtmId: b.gtmId || null, currency: b.currency };
       const before = await getAnalytics(c.env.DB);
-      await c.env.DB.batch([
+      const stmts = [
         setSettingStmt(c.env.DB, SETTING_KEYS.analytics, next, auth.userId),
-        auditStmt(c.env.DB, { actor: auth, action: "settings.analytics", targetType: "settings", targetId: SETTING_KEYS.analytics, before, after: next }),
-      ]);
-      return c.json(next);
+        auditStmt(c.env.DB, { actor: auth, action: "settings.analytics", targetType: "settings", targetId: SETTING_KEYS.analytics, before, after: { ...next, apiSecret: b.apiSecret === undefined ? "unchanged" : b.apiSecret === "" ? "cleared" : "set" } }),
+      ];
+      if (b.apiSecret !== undefined) stmts.push(setSettingStmt(c.env.DB, SETTING_KEYS.analyticsSecret, b.apiSecret === "" ? null : await sealGaSecret(c.env, b.apiSecret), auth.userId));
+      await c.env.DB.batch(stmts);
+      return c.json({ ...next, hasApiSecret: (await getGaSecret(c.env)) !== null });
     },
   )
+  // GA4 への送信の確認(Google の検証用の送信先に、テストの購入を送って、指摘がないか見る。実際の集計には入らない)
+  .post("/settings/analytics/test", async (c) => {
+    const ids = await getAnalytics(c.env.DB);
+    if (!ids.ga4Id) throw badRequest("GA4の測定IDを先に保存してください");
+    if ((await getGaSecret(c.env)) === null) throw badRequest("APIシークレットを先に保存してください");
+    const r = await sendGa(
+      c.env,
+      "1000000000.1000000000",
+      null,
+      [{ name: "purchase", params: { transaction_id: "TEST-0001", value: 300, currency: ids.currency, tax: 0, shipping: 0, items: [{ item_id: "test", item_name: "テスト", price: 300, quantity: 1 }] } }],
+      { debug: true },
+    );
+    return c.json({ ok: r.ok && (r.messages?.length ?? 0) === 0, messages: r.messages ?? [] });
+  })
   // 顧客ログインの試行回数の制限(cookie ごと)。回数0で制限なし
   .get("/settings/login-limit", async (c) => c.json(await getLoginLimit(c.env.DB)))
   .put(

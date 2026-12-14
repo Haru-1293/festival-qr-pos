@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import type { ProductTabDto, PublicMenuItem, PublicMenuSegment } from "@shared/api";
 import { ALLERGENS, type AllergenKey } from "@shared/allergens";
 import { AddToCartButton, publicSetToDto, type MenuCart } from "@/components/CustomerCart";
+import { gaItem, trackEvent } from "@/lib/analytics";
 import { SetPicker } from "@/components/SetPicker";
 import { AllergenIcon, AllergenIcons, AllergenList } from "@/components/Allergen";
 import { PriceDelta } from "@/components/PriceDelta";
@@ -101,14 +102,25 @@ export function PriceTag({ it, money, className, inline }: { it: PublicMenuItem;
   );
 }
 
-export function MenuList({ items, tabs = [], money, cart }: { items: PublicMenuItem[]; tabs?: ProductTabDto[]; money: Money; cart?: MenuCart }) {
+export function MenuList({ items, tabs = [], money, cart, shop }: { items: PublicMenuItem[]; tabs?: ProductTabDto[]; money: Money; cart?: MenuCart; shop?: { id: string; name: string } }) {
   // 商品一覧のタブが2つ以上あるときだけ、タブで切り替える(標準の「商品一覧」にはタブのない商品とセット)
   const [tab, setTab] = useState<string | null>(null);
   const usedTabs = tabs.filter((t) => items.some((i) => i.tabId === t.id));
   const curTab = usedTabs.some((t) => t.id === tab) ? tab : null;
   const [picking, setPicking] = useState<PublicMenuItem | null>(null);
   const [avoid, setAvoid] = useState<AllergenKey[]>([]);
-  const [open, setOpen] = useState<PublicMenuItem | null>(null);
+  const [open, setOpenRaw] = useState<PublicMenuItem | null>(null);
+  // 商品を開いた/セットの選択を始めた(GA4: select_item / view_item)
+  const viewItem = (it: PublicMenuItem) => {
+    if (!shop) return;
+    const item = gaItem(it, shop, { list: true, quantity: 1 });
+    trackEvent("select_item", { item_list_id: shop.id, item_list_name: shop.name, items: [item] });
+    trackEvent("view_item", { value: it.salePrice ?? it.price ?? 0, items: [item] });
+  };
+  const setOpen = (it: PublicMenuItem | null) => {
+    if (it) viewItem(it);
+    setOpenRaw(it);
+  };
   const shown = useMemo(() => items.filter((it) => isAllergenSafe(it, avoid) && (usedTabs.length === 0 || (it.tabId ?? null) === curTab)), [items, avoid, usedTabs.length, curTab]);
   return (
     <div className="flex flex-col gap-3">
@@ -136,7 +148,7 @@ export function MenuList({ items, tabs = [], money, cart }: { items: PublicMenuI
                 {it.soldOut && <Badge variant="destructive">売り切れ</Badge>}
               </span>
               {it.kind === "SET" ? <SetSummary segments={it.segments ?? []} /> : <AllergenIcons keys={it.allergens} className="mt-1 block" />}
-              {cart && <AddToCartButton it={it} mc={cart} onPickSet={setPicking} />}
+              {cart && <AddToCartButton it={it} mc={cart} onPickSet={(it) => { viewItem(it); setPicking(it); }} />}
             </div>
             <PriceTag it={it} money={money} className={cn("shrink-0", it.soldOut && "text-foreground/70")} />
           </li>

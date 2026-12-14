@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { KIND_LABEL, type NotificationDto, type NotificationKind } from "@shared/notifications";
 import { PushNotifyCard } from "@/components/PushNotifyCard";
+import { trackEvent } from "@/lib/analytics";
 import { MarkdownView } from "@/components/MarkdownView";
 import { NotificationPrefsCard } from "@/components/NotificationPrefsCard";
 import { Page } from "@/components/layout/ConsoleLayout";
@@ -67,7 +68,7 @@ export function Notifications() {
               return (
                 <li key={`${n.kind}-${n.id}`}>
                   {n.url && n.url !== "/my/notifications" ? (
-                    <Link to={n.url} className={cls}>
+                    <Link to={n.url} className={cls} onClick={() => n.kind === "SALE" && trackEvent("select_promotion", { creative_name: "セールの通知", promotion_name: n.title, items: [] })}>
                       {inner}
                     </Link>
                   ) : (

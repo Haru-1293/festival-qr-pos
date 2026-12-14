@@ -1,5 +1,5 @@
 import { Minus, Plus, ShoppingCart } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { PublicMenuItem, SetDto } from "@shared/api";
 import { QrCodeView } from "@/components/QrCodeView";
 import { ErrorText } from "@/components/Shell";
@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { gaItem, trackEvent } from "@/lib/analytics";
 import { useAction } from "@/lib/useAction";
 import { toCartItems, useCart, type CartLine } from "@/lib/useCart";
 import { cn } from "@/lib/utils";
@@ -40,7 +41,7 @@ export function publicSetToDto(it: PublicMenuItem): SetDto {
 }
 
 /** お客様のカート(端末に保存)。お客様のカート入りQRに使う。メニューの商品ごとの「カートに入れる」を支える */
-export function useMenuCart(shopId: string, items: PublicMenuItem[] | null) {
+export function useMenuCart(shopId: string, items: PublicMenuItem[] | null, shopName = "") {
   const { me } = useAuth();
   const cart = useCart(shopId, `festival-my-cart:${me?.user.id ?? "anon"}`);
   const byId = useMemo(() => new Map((items ?? []).map((i) => [i.id, i])), [items]);
@@ -58,7 +59,43 @@ export function useMenuCart(shopId: string, items: PublicMenuItem[] | null) {
   };
   const count = cart.cart.reduce((a, l) => a + l.quantity, 0);
   const total = cart.cart.reduce((a, l) => a + unit(l) * l.quantity, 0);
-  return { ...cart, byId, unit, count, total, segItem };
+
+  // GA4 のカートのイベント(カートに追加・削除)。送るのは商品名・価格・数量だけ
+  const shop = { id: shopId, name: shopName };
+  const track = (name: "add_to_cart" | "remove_from_cart", l: { productId?: string; setId?: string; picks?: Record<string, string[]> }, quantity: number) => {
+    const it = byId.get(l.setId ?? l.productId ?? "");
+    if (!it || quantity <= 0) return;
+    const extra = Object.values(l.picks ?? {}).flat().reduce((a, pid) => a + (segItem.get(pid)?.surcharge ?? 0), 0);
+    trackEvent(name, { value: (it.salePrice ?? it.price ?? 0) * quantity + extra * quantity, items: [gaItem(it, shop, { quantity, extra })] });
+  };
+  const add: typeof cart.add = (item, by = 1) => {
+    if (by > 0) track("add_to_cart", item, by);
+    else track("remove_from_cart", item, -by);
+    cart.add(item, by);
+  };
+  const change: typeof cart.change = (key, by) => {
+    const l = cart.cart.find((x) => x.key === key);
+    if (l) track(by > 0 ? "add_to_cart" : "remove_from_cart", l, by > 0 ? by : Math.min(-by, l.quantity));
+    cart.change(key, by);
+  };
+  const remove: typeof cart.remove = (key) => {
+    const l = cart.cart.find((x) => x.key === key);
+    if (l) track("remove_from_cart", l, l.quantity);
+    cart.remove(key);
+  };
+  const clear: typeof cart.clear = () => {
+    for (const l of cart.cart) track("remove_from_cart", l, l.quantity);
+    cart.clear();
+  };
+  return { ...cart, add, change, remove, clear, byId, unit, count, total, segItem, shop };
+}
+function gaCartItems(mc: MenuCart) {
+  return mc.cart.flatMap((l, i) => {
+    const it = mc.byId.get(l.setId ?? l.productId ?? "");
+    if (!it) return [];
+    const extra = Object.values(l.picks ?? {}).flat().reduce((a, pid) => a + (mc.segItem.get(pid)?.surcharge ?? 0), 0);
+    return [gaItem(it, mc.shop, { quantity: l.quantity, extra, index: i + 1 })];
+  });
 }
 export type MenuCart = ReturnType<typeof useMenuCart>;
 
@@ -103,8 +140,18 @@ function CartBody({ shopId, mc, onClose }: { shopId: string; mc: MenuCart; onClo
   const key = JSON.stringify(toCartItems(mc.cart));
   useEffect(() => setQr(null), [key]);
 
+  // カートを開いた(view_cart)。中身があるときだけ
+  const viewed = useRef(false);
+  useEffect(() => {
+    if (viewed.current || mc.cart.length === 0 || mc.byId.size === 0) return;
+    viewed.current = true;
+    trackEvent("view_cart", { value: mc.total, items: gaCartItems(mc) });
+  }, [mc]);
+
   const make = () =>
     void act.run(async () => {
+      // 「注文内容をQRにする」= 会計(チェックアウト)に進んだ(begin_checkout)
+      trackEvent("begin_checkout", { value: mc.total, items: gaCartItems(mc) });
       const r = await api<{ token: string; ttlSeconds: number }>("/wallet/cart-qr", { body: { shopId, items: toCartItems(mc.cart) } });
       setQr({ token: r.token, shownAt: Date.now(), ttl: r.ttlSeconds });
       setNow(Date.now());

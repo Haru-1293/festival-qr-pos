@@ -1,3 +1,4 @@
+import { trackRefund } from "../lib/ga";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { OrderDetail, OrderLineDto, OrderStatus, OrderSummary, QuoteDiscount, RefundDto, RefundKind, RefundResult } from "@shared/api";
@@ -267,6 +268,7 @@ export const refundRoutes = new Hono<AppEnv>()
       const auth = requireAuth(c);
       const { orderId } = c.req.valid("param");
       const out = await performRefund(c.env.DB, auth, orderId, c.req.valid("json"), {});
+      if (out.created) c.executionCtx.waitUntil(trackRefund(c.env, out.result.refundId));
       return c.json(out.result, out.created ? 201 : 200);
     },
   );

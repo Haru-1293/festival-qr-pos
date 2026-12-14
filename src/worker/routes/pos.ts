@@ -1,3 +1,4 @@
+import { trackPurchase } from "../lib/ga";
 import { walletNotExpiredSql } from "../lib/expiry";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -660,6 +661,8 @@ export const posRoutes = new Hono<AppEnv>()
         const fresh = await quoteCart(db, shopId, JSON.parse(s.cart_json), now2, s.coupon_code, s.wallet_id);
         throw conflict("価格や在庫が変わりました。もう一度確認してください", "PRICE_CHANGED", { quote: publicQuote(fresh) });
       }
+      // GA4 へ購入を送る(結果を待たせない)
+      c.executionCtx.waitUntil(trackPurchase(c.env, orderId));
       return c.json(await loadPayResult(db, orderId));
     },
   )

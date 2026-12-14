@@ -12,6 +12,8 @@ export interface Bindings {
   PIN_PEPPER?: string;
   /** 試験用: 1 のとき、プッシュ通知の送信先に http のURLも許す */
   PUSH_ALLOW_INSECURE?: string;
+  /** 試験用: GA4 の送信先(Measurement Protocol)を差し替える(例 http://127.0.0.1:9999/mp/collect)。本番では未設定 */
+  GA_MP_ENDPOINT?: string;
   /** 1回の実行で送るプッシュの上限(既定45。Workers の有料プランなら増やせる) */
   PUSH_FANOUT_LIMIT?: string;
   /** PBKDF2 の反復回数(任意。既定 10000。有料プランなら最大 100000) */
