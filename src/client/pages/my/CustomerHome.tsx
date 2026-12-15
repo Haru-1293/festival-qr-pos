@@ -1,6 +1,7 @@
 import { AccountDeleteCard } from "@/components/AccountDeleteCard";
 import { ActiveOrdersCard } from "@/components/ActiveOrdersCard";
 import { HistoryCard } from "@/components/HistoryCard";
+import { ProfileCard } from "@/components/ProfileFields";
 import { PasswordChangeCard } from "@/components/PasswordChangeCard";
 import { PushNotifyCard } from "@/components/PushNotifyCard";
 import { PayQrCard } from "@/components/PayQrCard";
@@ -70,6 +71,7 @@ export function CustomerAccount() {
   return (
     <Page>
       <div className="flex flex-col gap-4">
+        <ProfileCard />
         <PasswordChangeCard />
         <AccountDeleteCard />
         {(settings.legal.TERMS !== null || settings.legal.PRIVACY !== null) && (

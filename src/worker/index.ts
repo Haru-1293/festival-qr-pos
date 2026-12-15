@@ -5,9 +5,8 @@ import { HTTPException } from "hono/http-exception";
 import { secureHeaders } from "hono/secure-headers";
 import { z } from "zod";
 import type { AppEnv, Bindings } from "./env";
-import { processPushQueue } from "./lib/notify";
-import { processSaleNotices } from "./lib/saleNotice";
-import { processLegalNotices } from "./lib/legalNotice";
+import { handleQueue, safetyNet } from "./lib/jobs";
+import type { JobMsg } from "./lib/queue";
 import { ApiError } from "./lib/errors";
 import { configurePbkdf2 } from "./lib/crypto";
 import { originCheck, sessionLoader } from "./middleware/auth";
@@ -100,12 +99,12 @@ app.onError((err, c) => {
 export type AppType = typeof app;
 export default {
   fetch: app.fetch,
-  // 定期実行(wrangler.jsonc の triggers.crons): 送る時刻になった規約更新のお知らせを送る
+  // 裏方の仕事は Cloudflare Queues で動かす(やることがあるときだけ起きる)。
+  async queue(batch: MessageBatch<JobMsg>, env: Bindings) {
+    await handleQueue(batch, env);
+  },
+  // 1時間ごとの保険: キューの合図が失われた(上限・障害・初回デプロイ前の予約)ときに、同じ処理を呼んで続きを出し直す
   async scheduled(_event: ScheduledController, env: Bindings, ctx: ExecutionContext) {
-    ctx.waitUntil(processLegalNotices(env).catch((e) => console.error("legal notice failed", e)));
-    // 送りきれていない全員向けのプッシュの続き
-    ctx.waitUntil(processPushQueue(env).catch((e) => console.error("push queue failed", e)));
-    // 開始時刻になった「通知する」値下げのお知らせ
-    ctx.waitUntil(processSaleNotices(env).catch((e) => console.error("sale notice failed", e)));
+    ctx.waitUntil(safetyNet(env));
   },
 };

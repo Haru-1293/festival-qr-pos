@@ -69,6 +69,24 @@ if (bucket) {
   console.log("✓ 背景画像の保存先: D1(R2を使うにはビルド変数 R2_BUCKET_NAME を設定)");
 }
 
+const seenQueues = new Set();
+// 1c) Queues: wrangler.jsonc の queues.producers のキューが無ければ作る(あるときの失敗は無視する)
+for (const m of config.matchAll(/"queue"\s*:\s*"([a-z0-9-]+)"/g)) {
+  const q = m[1];
+  if (seenQueues.has(q)) continue;
+  seenQueues.add(q);
+  console.log(`$ npx wrangler queues create ${q}`);
+  if (!DRY) {
+    const r = spawnSync("npx", ["wrangler", "queues", "create", q], { encoding: "utf8", env: process.env });
+    const out = `${r.stdout ?? ""}${r.stderr ?? ""}`;
+    if (r.status !== 0 && !/already exists|11009/i.test(out)) {
+      console.error(out);
+      fail("キュー(Cloudflare Queues)を作れませんでした(Queuesが有効か、APIトークンの権限を確認してください)");
+    }
+  }
+  console.log(`✓ 裏方の仕事のキュー: ${q}`);
+}
+
 // 2) シークレットの検証(デプロイ前に、足りない・短い値を止める)
 const secrets = {};
 if (env("SETUP_TOKEN")) secrets.SETUP_TOKEN = env("SETUP_TOKEN");

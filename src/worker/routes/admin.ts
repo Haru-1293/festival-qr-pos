@@ -1,3 +1,6 @@
+import { getProfileConfig, listChoicesAdmin, resolveProfileInput } from "../lib/profile";
+import { SITE_KEY_RE, getTurnstileAdmin, getTurnstileSecret, sealTurnstileSecret } from "../lib/turnstile";
+import { CHOICES_MAX, CHOICE_LABEL_MAX } from "@shared/profile";
 import { getGaSecret, sealGaSecret, sendGa } from "../lib/ga";
 import { vaultSecret } from "../lib/vault";
 import { zv as zValidator } from "../lib/validate";
@@ -308,13 +311,15 @@ export const adminRoutes = new Hono<AppEnv>()
   // 登録: 行ごとに独立して登録する(失敗した行があっても、ほかの行は登録される)。画面から少しずつ呼ぶ
   .post(
     "/users/bulk",
-    zValidator("json", z.object({ kind: z.enum(BULK_KINDS), shopId: idSchema.optional(), rows: z.array(bulkRowSchema).min(1).max(BULK_EXECUTE_MAX, `一度に登録できるのは${BULK_EXECUTE_MAX}行までです`) })),
+    zValidator("json", z.object({ kind: z.enum(BULK_KINDS), shopId: idSchema.optional(), profileChoiceId: z.string().max(40).nullish(), rows: z.array(bulkRowSchema).min(1).max(BULK_EXECUTE_MAX, `一度に登録できるのは${BULK_EXECUTE_MAX}行までです`) })),
     async (c) => {
       const auth = requireAuth(c);
-      const { kind, shopId, rows } = c.req.valid("json");
+      const { kind, shopId, rows, profileChoiceId } = c.req.valid("json");
       const shops = await loadShops(c.env.DB);
+      // お客様の一括登録に付ける属性(機能がオフなら付けない。「一括登録だけ」の選択肢もここでは付けられる)
+      const profile = kind === "CUSTOMER" && profileChoiceId ? await resolveProfileInput(c.env.DB, { choiceId: profileChoiceId }, { viaBulk: true }) : { choiceId: null };
       const results = [];
-      for (const r of rows) results.push(await createBulkUser(c.env.DB, auth, kind, shops, { defaultShopId: shopId }, r));
+      for (const r of rows) results.push(await createBulkUser(c.env.DB, auth, kind, shops, { defaultShopId: shopId, profileChoiceId: profile.choiceId }, r));
       c.header("Cache-Control", "no-store");
       return c.json({ results });
     },
@@ -571,6 +576,108 @@ export const adminRoutes = new Hono<AppEnv>()
     );
     return c.json({ ok: r.ok && (r.messages?.length ?? 0) === 0, messages: r.messages ?? [] });
   })
+  // ---------- お客様の属性(生徒・保護者・中学生・小学生未満など) ----------
+  .get("/settings/profile", async (c) => c.json({ ...(await getProfileConfig(c.env.DB)), choices: await listChoicesAdmin(c.env.DB) }))
+  .put("/settings/profile", zValidator("json", z.object({ enabled: z.boolean(), required: z.boolean() })), async (c) => {
+    const auth = requireAuth(c);
+    const next = c.req.valid("json");
+    const before = await getProfileConfig(c.env.DB);
+    await c.env.DB.batch([
+      setSettingStmt(c.env.DB, SETTING_KEYS.profile, next, auth.userId),
+      auditStmt(c.env.DB, { actor: auth, action: "settings.profile", targetType: "settings", targetId: SETTING_KEYS.profile, before, after: next }),
+    ]);
+    return c.json({ ...next, choices: await listChoicesAdmin(c.env.DB) });
+  })
+  .post(
+    "/profile-choices",
+    zValidator("json", z.object({ label: z.string().trim().min(1, "名前を入力してください").max(CHOICE_LABEL_MAX, `名前は${CHOICE_LABEL_MAX}文字以内です`), askSchool: z.boolean().default(false), bulkOnly: z.boolean().default(false) })),
+    async (c) => {
+      const auth = requireAuth(c);
+      const b = c.req.valid("json");
+      const db = c.env.DB;
+      const n = (await db.prepare("SELECT COUNT(*) AS n, COALESCE(MAX(sort_order), 0) AS m FROM profile_choices").first<{ n: number; m: number }>())!;
+      if (n.n >= CHOICES_MAX) throw badRequest(`選択肢は${CHOICES_MAX}個までです`);
+      const id = newId();
+      await db.batch([
+        db.prepare("INSERT INTO profile_choices (id, label, sort_order, ask_school, bulk_only, created_at) VALUES (?, ?, ?, ?, ?, ?)").bind(id, b.label, n.m + 1, b.askSchool ? 1 : 0, b.bulkOnly ? 1 : 0, Date.now()),
+        auditStmt(db, { actor: auth, action: "profile_choice.create", targetType: "profile_choice", targetId: id, after: b }),
+      ]);
+      return c.json({ choices: await listChoicesAdmin(db) }, 201);
+    },
+  )
+  // 並べ替え(上から順のID一覧。足りないものは末尾へ)
+  .put("/profile-choices/order", zValidator("json", z.object({ ids: z.array(z.string().max(40)).max(CHOICES_MAX) })), async (c) => {
+    const auth = requireAuth(c);
+    const db = c.env.DB;
+    const all = (await listChoicesAdmin(db)).map((x) => x.id);
+    const order = [...c.req.valid("json").ids.filter((id) => all.includes(id)), ...all];
+    const uniq = [...new Set(order)];
+    await db.batch([
+      ...uniq.map((id, i) => db.prepare("UPDATE profile_choices SET sort_order = ? WHERE id = ?").bind(i + 1, id)),
+      auditStmt(db, { actor: auth, action: "profile_choice.reorder", targetType: "profile_choice", targetId: "-", after: { ids: uniq } }),
+    ]);
+    return c.json({ choices: await listChoicesAdmin(db) });
+  })
+  .patch(
+    "/profile-choices/:id",
+    zValidator("json", z.object({ label: z.string().trim().min(1).max(CHOICE_LABEL_MAX).optional(), askSchool: z.boolean().optional(), bulkOnly: z.boolean().optional() })),
+    async (c) => {
+      const auth = requireAuth(c);
+      const id = c.req.param("id");
+      const b = c.req.valid("json");
+      const db = c.env.DB;
+      const cur = await db.prepare("SELECT label, ask_school, bulk_only FROM profile_choices WHERE id = ?").bind(id).first<{ label: string; ask_school: number; bulk_only: number }>();
+      if (!cur) throw notFound("選択肢が見つかりません");
+      await db.batch([
+        db.prepare("UPDATE profile_choices SET label = ?, ask_school = ?, bulk_only = ? WHERE id = ?").bind(b.label ?? cur.label, (b.askSchool ?? cur.ask_school === 1) ? 1 : 0, (b.bulkOnly ?? cur.bulk_only === 1) ? 1 : 0, id),
+        auditStmt(db, { actor: auth, action: "profile_choice.update", targetType: "profile_choice", targetId: id, before: cur, after: b }),
+      ]);
+      return c.json({ choices: await listChoicesAdmin(db) });
+    },
+  )
+  // 削除: この選択肢を選んでいたお客様は「未選択」に戻る(必須のときは、次にマイページを開いたときに入力を求める)
+  .delete("/profile-choices/:id", async (c) => {
+    const auth = requireAuth(c);
+    const id = c.req.param("id");
+    const db = c.env.DB;
+    const cur = await db.prepare("SELECT label FROM profile_choices WHERE id = ?").bind(id).first<{ label: string }>();
+    if (!cur) throw notFound("選択肢が見つかりません");
+    await db.batch([
+      db.prepare("UPDATE users SET profile_choice_id = NULL, school_name = NULL, profile_set_at = NULL WHERE profile_choice_id = ?").bind(id),
+      db.prepare("DELETE FROM profile_choices WHERE id = ?").bind(id),
+      auditStmt(db, { actor: auth, action: "profile_choice.delete", targetType: "profile_choice", targetId: id, before: cur }),
+    ]);
+    return c.json({ choices: await listChoicesAdmin(db) });
+  })
+  // ---------- Cloudflare Turnstile(botの排除) ----------
+  .get("/settings/turnstile", async (c) => c.json(await getTurnstileAdmin(c.env)))
+  .put(
+    "/settings/turnstile",
+    zValidator(
+      "json",
+      z.object({
+        enabled: z.boolean(),
+        siteKey: z.string().trim().refine((v) => v === "" || SITE_KEY_RE.test(v), "サイトキーの形式が正しくありません").nullable(),
+        // 省略 = 変更しない / 値 = 保存
+        secretKey: z.string().trim().max(200).regex(/^[0-9A-Za-z_-]*$/, "シークレットキーの形式が正しくありません").optional(),
+      }),
+    ),
+    async (c) => {
+      const auth = requireAuth(c);
+      const b = c.req.valid("json");
+      const siteKey = b.siteKey || null;
+      const hadSecret = (await getTurnstileSecret(c.env)) !== null;
+      const willHaveSecret = b.secretKey ? true : hadSecret;
+      if (b.enabled && (!siteKey || !willHaveSecret)) throw badRequest("オンにするには、サイトキーとシークレットキーの両方が必要です");
+      const stmts = [
+        setSettingStmt(c.env.DB, SETTING_KEYS.turnstile, { enabled: b.enabled, siteKey }, auth.userId),
+        auditStmt(c.env.DB, { actor: auth, action: "settings.turnstile", targetType: "settings", targetId: SETTING_KEYS.turnstile, after: { enabled: b.enabled, siteKey, secretKey: b.secretKey ? "set" : "unchanged" } }),
+      ];
+      if (b.secretKey) stmts.push(setSettingStmt(c.env.DB, SETTING_KEYS.turnstileSecret, await sealTurnstileSecret(c.env, b.secretKey), auth.userId));
+      await c.env.DB.batch(stmts);
+      return c.json(await getTurnstileAdmin(c.env));
+    },
+  )
   // 顧客ログインの試行回数の制限(cookie ごと)。回数0で制限なし
   .get("/settings/login-limit", async (c) => c.json(await getLoginLimit(c.env.DB)))
   .put(

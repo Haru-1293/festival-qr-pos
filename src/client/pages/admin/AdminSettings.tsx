@@ -13,6 +13,7 @@ import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction } from "@/lib/useAction";
 import { useConfirm } from "@/lib/confirm";
+import { ProfileSettingsCard, TurnstileCard } from "./AdminProfileCards";
 import { GlobalExpiryCards } from "./GlobalExpiryCards";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Switch } from "@/components/ui/switch";
@@ -652,6 +653,8 @@ export function AdminSettings() {
       <ImageCacheCard />
       <AllergenImageCacheCard />
       <AnalyticsCard />
+      <TurnstileCard />
+      <ProfileSettingsCard />
       <LoginLimitCard />
       <ResetTtlCard />
       <ShopImageSizeCard />

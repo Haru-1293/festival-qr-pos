@@ -4,8 +4,14 @@
   "main": "src/worker/index.ts",
   "compatibility_date": "2026-11-01",
   "observability": { "enabled": true },
-  // 5分ごとに、送る時刻になった規約更新のお知らせメールを送る
-  "triggers": { "crons": ["* * * * *"] },
+  // 裏方の仕事(プッシュの続き・セール開始のお知らせ・規約更新メール)は Cloudflare Queues が、やることがあるときだけ動かす。
+  // cron は、合図(キューのメッセージ)が失われたときの保険として1時間に1回だけ(無料枠の上限に達しても、復帰後にここで拾う)。
+  "triggers": { "crons": ["0 * * * *"] },
+  "queues": {
+    "producers": [{ "binding": "JOBS", "queue": "festival-jobs" }],
+    // 失敗したら再試行(最大5回)。それでも駄目なら捨て、保険のcronが拾う
+    "consumers": [{ "queue": "festival-jobs", "max_batch_size": 10, "max_batch_timeout": 2, "max_retries": 5, "max_concurrency": 1 }]
+  },
   // クライアント(React)は Vite のビルド結果が静的アセットとして配信される。
   // /api/* だけ Worker を先に実行し、それ以外は SPA として index.html へフォールバックする。
   "assets": {

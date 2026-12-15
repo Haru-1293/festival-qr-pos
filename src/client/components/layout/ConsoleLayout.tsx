@@ -1,5 +1,6 @@
 import { MyLoginQr } from "@/components/MyLoginQr";
 import { SiteFooter } from "@/components/SiteFooter";
+import { ProfilePrompt } from "@/components/ProfileFields";
 import { NotificationBell } from "@/components/NotificationBell";
 import { ChevronsLeft, ChevronsRight, LogOut, Menu, QrCode, type LucideIcon } from "lucide-react";
 import { Suspense, useCallback, useEffect, useState } from "react";
@@ -193,6 +194,7 @@ export function ConsoleLayout({ nav, brand }: { nav: NavItem[]; brand: string })
           <ErrorBoundary key={`${loc.pathname}:${viewKey}`}>
             <Suspense fallback={<div className="p-8 text-center text-sm text-muted-foreground">読み込み中…</div>}>
               <Outlet key={viewKey} />
+              {me?.user.role === "CUSTOMER" && <ProfilePrompt />}
             </Suspense>
           </ErrorBoundary>
         </main>

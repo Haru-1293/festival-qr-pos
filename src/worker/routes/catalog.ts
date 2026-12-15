@@ -8,6 +8,7 @@ import { auditStmt, auditStmtIfExists } from "../lib/audit";
 import { bumpCatalogStmt, loadProducts, loadRunningCut, toCutDto } from "../lib/catalog";
 import { badRequest, conflict, notFound } from "../lib/errors";
 import { processSaleNotices } from "../lib/saleNotice";
+import { enqueue } from "../lib/queue";
 import { newId } from "../lib/ids";
 import { zv as zValidator } from "../lib/validate";
 import { assertShopAccess, requireAuth, requireRole } from "../middleware/auth";
@@ -477,7 +478,12 @@ export const catalogRoutes = new Hono<AppEnv>()
         throw e;
       }
       // 通知する設定で、もう始まっているなら、すぐに送る(開始が先のときは、定期実行が開始時刻に送る)
-      if (b.notify && (!b.startsAt || b.startsAt <= now)) c.executionCtx.waitUntil(processSaleNotices(c.env, now, new URL(c.req.url).origin));
+      if (b.notify) {
+        const origin = new URL(c.req.url).origin;
+        if (!b.startsAt || b.startsAt <= now) c.executionCtx.waitUntil(processSaleNotices(c.env, now, origin));
+        // 開始が先の予約: 開始時刻に起きる合図(開始済みでも、送れなかったときの見張りとして1通)
+        c.executionCtx.waitUntil(enqueue(c.env, { type: "sale", origin }, b.startsAt && b.startsAt > now ? b.startsAt - now + 500 : 30_000));
+      }
       return c.json({ id }, 201);
     },
   )

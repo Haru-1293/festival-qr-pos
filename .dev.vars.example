@@ -6,3 +6,4 @@ PUSH_ALLOW_INSECURE=1
 #PUSH_FANOUT_LIMIT=2
 # 試験用: GA4(Measurement Protocol)の送信先を疑似サービスに向ける
 #GA_MP_ENDPOINT=http://127.0.0.1:4598/mp/collect
+TURNSTILE_VERIFY_URL=http://127.0.0.1:4599/siteverify

@@ -1,3 +1,5 @@
+import { loadMyProfile, resolveProfileInput, getProfileConfig } from "../lib/profile";
+import { turnstileGuard } from "../lib/turnstile";
 import { zv as zValidator } from "../lib/validate";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
@@ -60,6 +62,7 @@ export async function loadMe(db: D1Database, auth: Pick<AuthContext, "userId">):
       shopName: row.shop_name,
     },
     wallet,
+    ...(row.role === "CUSTOMER" ? { profile: await loadMyProfile(db, row.id) } : {}),
   };
 }
 
@@ -94,9 +97,10 @@ export const authRoutes = new Hono<AppEnv>()
   // 顧客の新規登録(メールアドレスはログインIDとして使うだけ。メール送信・認証はしない)
   .post(
     "/register",
-    zValidator("json", z.object({ email: emailSchema, password: passwordSchema, nickname: nicknameSchema, agree: z.boolean().optional() })),
+    turnstileGuard,
+    zValidator("json", z.object({ email: emailSchema, password: passwordSchema, nickname: nicknameSchema, agree: z.boolean().optional(), profileChoiceId: z.string().max(40).nullish(), schoolName: z.string().max(200).nullish() })),
     async (c) => {
-      const { email, password, nickname, agree } = c.req.valid("json");
+      const { email, password, nickname, agree, profileChoiceId, schoolName } = c.req.valid("json");
       const db = c.env.DB;
       const userId = newId();
       const now = Date.now();
@@ -110,15 +114,17 @@ export const authRoutes = new Hono<AppEnv>()
       if ((legal.TERMS !== null || legal.PRIVACY !== null) && agree !== true) {
         throw badRequest("利用規約とプライバシーポリシーへの同意が必要です", "AGREE_REQUIRED");
       }
+      // 属性(生徒・保護者など)。機能がオフなら何も保存しない
+      const profile = await resolveProfileInput(db, { choiceId: profileChoiceId, schoolName });
       const session = await buildSessionStmts(db, { id: userId, role: "CUSTOMER" }, deviceLabelFrom(c));
       try {
         await db.batch([
           db
             .prepare(
-              `INSERT INTO users (id, role, login_id, password_hash, nickname, status, created_at, created_by, terms_version, privacy_version, legal_accepted_at)
-               VALUES (?, 'CUSTOMER', ?, ?, ?, 'ACTIVE', ?, ?, ?, ?, ?)`,
+              `INSERT INTO users (id, role, login_id, password_hash, nickname, status, created_at, created_by, terms_version, privacy_version, legal_accepted_at, profile_choice_id, school_name, profile_set_at)
+               VALUES (?, 'CUSTOMER', ?, ?, ?, 'ACTIVE', ?, ?, ?, ?, ?, ?, ?, ?)`,
             )
-            .bind(userId, email, passwordHash, nickname, now, userId, legal.TERMS, legal.PRIVACY, legal.TERMS !== null || legal.PRIVACY !== null ? now : null),
+            .bind(userId, email, passwordHash, nickname, now, userId, legal.TERMS, legal.PRIVACY, legal.TERMS !== null || legal.PRIVACY !== null ? now : null, profile.choiceId, profile.schoolName, profile.choiceId ? now : null),
           db
             .prepare("INSERT INTO wallets (id, owner_user_id, balance, status, expires_at, created_at) VALUES (?, ?, 0, 'ACTIVE', ?, ?)")
             .bind(newId(), userId, walletExpiresAt, now),
@@ -141,6 +147,7 @@ export const authRoutes = new Hono<AppEnv>()
   // ログインID(顧客はメールアドレス)とパスワードでのログイン。全役割が使える。受付担当者は同時1端末のまま
   .post(
     "/login",
+    turnstileGuard,
     zValidator("json", z.object({ loginId: z.string().trim().min(1).max(200), password: z.string().min(1).max(200) })),
     async (c) => {
       const { loginId, password } = c.req.valid("json");
@@ -169,10 +176,10 @@ export const authRoutes = new Hono<AppEnv>()
   )
   // 受付担当者・店員のログインQRでのログイン(`/reception-login` は旧名の別名)。
   // 受付担当者は同じ担当者の古い端末がログアウトされる。店員は複数端末で使える
-  .post("/qr-login", zValidator("json", z.object({ token: z.string().trim().max(100) })), (c) =>
+  .post("/qr-login", turnstileGuard, zValidator("json", z.object({ token: z.string().trim().max(100) })), (c) =>
     loginWithQr(c, c.req.valid("json").token),
   )
-  .post("/reception-login", zValidator("json", z.object({ token: z.string().trim().max(100) })), (c) =>
+  .post("/reception-login", turnstileGuard, zValidator("json", z.object({ token: z.string().trim().max(100) })), (c) =>
     loginWithQr(c, c.req.valid("json").token),
   )
   // 自分のログインQRの発行(再発行)。パスワードで本人確認する。ほかの端末はログアウトされ、いまの端末は残る
@@ -226,6 +233,25 @@ export const authRoutes = new Hono<AppEnv>()
     const auth = requireAuth(c);
     return c.json(await loadMe(c.env.DB, auth));
   })
+  // マイページから、自分の属性(生徒・保護者など)と学校名を変える。必須でなければ、空にして消すこともできる
+  .put(
+    "/profile",
+    zValidator("json", z.object({ choiceId: z.string().max(40).nullable(), schoolName: z.string().max(200).nullish() })),
+    async (c) => {
+      const auth = requireAuth(c);
+      if (auth.role !== "CUSTOMER") throw forbidden();
+      const b = c.req.valid("json");
+      const db = c.env.DB;
+      const cur = await db.prepare("SELECT profile_choice_id FROM users WHERE id = ?").bind(auth.userId).first<{ profile_choice_id: string | null }>();
+      const next = await resolveProfileInput(db, { choiceId: b.choiceId, schoolName: b.schoolName }, { current: cur?.profile_choice_id });
+      if (!next.choiceId && (await getProfileConfig(db)).required) throw badRequest("属性を選んでください", "PROFILE_REQUIRED");
+      await db.batch([
+        db.prepare("UPDATE users SET profile_choice_id = ?, school_name = ?, profile_set_at = ? WHERE id = ?").bind(next.choiceId, next.schoolName, next.choiceId ? Date.now() : null, auth.userId),
+        auditStmt(db, { actor: auth, action: "account.profile", targetType: "user", targetId: auth.userId, after: next }),
+      ]);
+      return c.json(await loadMe(db, { userId: auth.userId }));
+    },
+  )
   // お客様のブラウザの GA4 クライアントID・セッションIDを控える(店頭での購入・返金を、同じ利用者のものとして GA4 に送るため)
   .put(
     "/analytics-client",

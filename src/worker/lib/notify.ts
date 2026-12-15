@@ -1,3 +1,4 @@
+import { enqueue } from "./queue";
 import { markdownToPlain, type NotificationKind } from "@shared/notifications";
 import type { Bindings } from "../env";
 import { newId } from "./ids";
@@ -78,7 +79,11 @@ export async function broadcast(
   await env.DB.prepare("INSERT INTO announcements (id, kind, shop_id, title, body, url, created_at, created_by, push_sent, push_target, push_done) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)")
     .bind(id, o.kind, o.shopId, o.title, o.body, url, Date.now(), o.createdBy, target, o.push && target > 0 ? 0 : 1)
     .run();
-  if (o.push && target > 0) await pushNextBatch(env, { id, kind: o.kind, title: o.title, body: o.body, url, push_cursor: null }, o.origin).catch((e) => console.error("broadcast push failed", e instanceof Error ? e.message : e));
+  if (o.push && target > 0) {
+    await pushNextBatch(env, { id, kind: o.kind, title: o.title, body: o.body, url, push_cursor: null }, o.origin).catch((e) => console.error("broadcast push failed", e instanceof Error ? e.message : e));
+    // 残りは、キューの合図で続きを送る(出せなくても1時間ごとの保険のcronが送る)
+    await enqueue(env, { type: "push", origin: o.origin });
+  }
   const pushed = (await env.DB.prepare("SELECT push_sent FROM announcements WHERE id = ?").bind(id).first<{ push_sent: number }>())?.push_sent ?? 0;
   return { id, pushed, target };
 }

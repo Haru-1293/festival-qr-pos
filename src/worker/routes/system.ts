@@ -6,6 +6,7 @@ import { verifyPassword } from "../lib/crypto";
 import { badRequest, conflict, notFound, unauthorized } from "../lib/errors";
 import { getGlobalExpiry, globalExpiryMs, resetAvailableAt, validateGlobalDate } from "../lib/globalExpiry";
 import { LEGAL_KINDS, LEGAL_MAX_CHARS, loadLegal, type LegalKind } from "../lib/legal";
+import { enqueue } from "../lib/queue";
 import { processLegalNotices, cancelLegalNotice, legalNoticeSendAt, listLegalNotices, scheduleLegalNoticeStmt } from "../lib/legalNotice";
 import { baseUrl } from "./adminMail";
 import { SETTING_KEYS, setSettingStmt } from "../lib/settings";
@@ -135,6 +136,7 @@ export const systemRoutes = new Hono<AppEnv>()
       if (e instanceof Error && e.message.includes("UNIQUE")) throw conflict("ほかの操作と重なりました。もう一度お試しください", "CONFLICT");
       throw e;
     }
+    if (notify) c.executionCtx.waitUntil(enqueue(c.env, { type: "legal" }, (sendAt as number) - now + 500));
     return c.json({ document: await loadLegal(db, kind), notices: await listLegalNotices(db, kind) });
   })
   // 送る時刻を過ぎている通知を、いま送る(通常は定期実行が送る。定期実行が動いていない環境や、確認のための手動実行)

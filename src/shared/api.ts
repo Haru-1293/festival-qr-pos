@@ -1,3 +1,4 @@
+import type { MyProfile } from "./profile";
 import type { Role, ShopStatus, UserStatus } from "./roles";
 import type { AllergenKey } from "./allergens";
 
@@ -24,6 +25,8 @@ export interface WalletSummary {
 export interface MeResponse {
   user: SessionUser;
   wallet: WalletSummary | null;
+  /** お客様の属性(お客様のときだけ。機能がオフなら省略) */
+  profile?: MyProfile;
 }
 
 export interface ShopDto {

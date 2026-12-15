@@ -42,6 +42,8 @@ export interface BulkScope {
   defaultShopId?: string | null;
   /** 店舗責任者の登録: 自分の店舗に固定し、CSVの店舗列は無視する */
   forcedShopId?: string | null;
+  /** お客様の一括登録: 全員に付ける属性(生徒など。「一括登録だけ」の選択肢もここでだけ付けられる) */
+  profileChoiceId?: string | null;
 }
 
 export async function loadShops(db: D1Database): Promise<BulkShop[]> {
@@ -133,7 +135,7 @@ export async function createBulkUser(db: D1Database, actor: AuthContext, kind: B
       const baseExpiry = resolveExpiry(await getExpiryPolicy(db), now) ?? resolveExpiry(DEFAULT_EXPIRY_POLICY, now)!;
       const walletExpiresAt = await capByGlobal(db, baseExpiry, now);
       await db.batch([
-        db.prepare("INSERT INTO users (id, role, login_id, password_hash, nickname, status, created_at, created_by) VALUES (?, 'CUSTOMER', ?, ?, ?, 'ACTIVE', ?, ?)").bind(id, n.loginId, passwordHash, n.nickname, now, actor.userId),
+        db.prepare("INSERT INTO users (id, role, login_id, password_hash, nickname, status, created_at, created_by, profile_choice_id, profile_set_at) VALUES (?, 'CUSTOMER', ?, ?, ?, 'ACTIVE', ?, ?, ?, ?)").bind(id, n.loginId, passwordHash, n.nickname, now, actor.userId, scope.profileChoiceId ?? null, scope.profileChoiceId ? now : null),
         db.prepare("INSERT INTO wallets (id, owner_user_id, balance, status, expires_at, created_at) VALUES (?, ?, 0, 'ACTIVE', ?, ?)").bind(newId(), id, walletExpiresAt, now),
         audit,
       ]);

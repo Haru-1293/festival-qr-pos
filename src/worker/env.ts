@@ -1,7 +1,10 @@
+import type { JobMsg } from "./lib/queue";
 import type { Role } from "@shared/roles";
 
 export interface Bindings {
   DB: D1Database;
+  /** 裏方の仕事のキュー(Cloudflare Queues)。未設定でも動く(1時間ごとの保険のcronが処理する) */
+  JOBS?: Queue<JobMsg>;
   /** 静的ファイル(クライアントのビルド結果と public/)。アレルゲン画像をキャッシュ時間つきで配るのに使う */
   ASSETS: Fetcher;
   /** 背景画像の保存先(任意)。未設定なら、画像はD1に縮小して保存する */
@@ -12,6 +15,10 @@ export interface Bindings {
   PIN_PEPPER?: string;
   /** 試験用: 1 のとき、プッシュ通知の送信先に http のURLも許す */
   PUSH_ALLOW_INSECURE?: string;
+  /** 1 にすると、Turnstile(bot排除)の確認を、設定に関わらず止める(設定を間違えてログインできなくなったときの非常用) */
+  TURNSTILE_DISABLE?: string;
+  /** 試験用: Turnstile の検証先を差し替える */
+  TURNSTILE_VERIFY_URL?: string;
   /** 試験用: GA4 の送信先(Measurement Protocol)を差し替える(例 http://127.0.0.1:9999/mp/collect)。本番では未設定 */
   GA_MP_ENDPOINT?: string;
   /** 1回の実行で送るプッシュの上限(既定45。Workers の有料プランなら増やせる) */

@@ -14,6 +14,8 @@ import { Input } from "@/components/ui/input";
 import { ApiRequestError, api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction } from "@/lib/useAction";
+import { TurnstileWidget, useTurnstile } from "@/components/Turnstile";
+import { ProfileFields, useProfileForm } from "@/components/ProfileFields";
 
 function AuthFrame({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
   const { settings } = useAuth();
@@ -55,7 +57,10 @@ export function PortalLoginPage({ portal }: { portal: Portal }) {
   const [password, setPassword] = useState("");
   const [token, setToken] = useState("");
   const [scanning, setScanning] = useState(false);
-  const { pending, error, run } = useAction();
+  const { pending, error, run: run0 } = useAction();
+  const ts = useTurnstile();
+  // 確認(Turnstile)は1回使い切りなので、成否にかかわらず作り直す
+  const run = useCallback((fn: () => Promise<void>) => run0(fn).finally(() => ts.reset()), [run0, ts.reset]);
   const [wrongRole, setWrongRole] = useState<string | null>(null);
   const [needsSetup, setNeedsSetup] = useState(false);
   const navigate = useNavigate();
@@ -84,9 +89,9 @@ export function PortalLoginPage({ portal }: { portal: Portal }) {
   const qrLogin = useCallback(
     (value: string) => {
       setWrongRole(null);
-      void run(async () => accept(await api<MeResponse>("/auth/qr-login", { body: { token: value.trim() } })));
+      void run(async () => accept(await api<MeResponse>("/auth/qr-login", { body: { token: value.trim() }, headers: ts.headers() })));
     },
-    [run, accept],
+    [run, accept, ts.headers],
   );
   const onScan = useCallback(
     (value: string) => {
@@ -101,7 +106,7 @@ export function PortalLoginPage({ portal }: { portal: Portal }) {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     setWrongRole(null);
-    void run(async () => accept(await api<MeResponse>("/auth/login", { body: { loginId, password } })));
+    void run(async () => accept(await api<MeResponse>("/auth/login", { body: { loginId, password }, headers: ts.headers() })));
   };
 
   return (
@@ -121,8 +126,9 @@ export function PortalLoginPage({ portal }: { portal: Portal }) {
         <Field label="パスワード">
           <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
         </Field>
+        <TurnstileWidget ts={ts} />
         <ErrorText message={wrongRole ?? error} />
-        <Button type="submit" size="lg" disabled={pending}>
+        <Button type="submit" size="lg" disabled={pending || !ts.ready}>
           {pending ? "ログイン中…" : "ログイン"}
         </Button>
       </form>
@@ -131,7 +137,7 @@ export function PortalLoginPage({ portal }: { portal: Portal }) {
         <div className="flex flex-col gap-3 border-t border-border pt-4">
           <p className="text-sm font-semibold">QRでログイン</p>
           {scanning && <QrScanner onScan={onScan} accept={expectQr(["RECEPTION", "CARD_OR_CLERK"], "スタッフのログインQR")} onClose={() => setScanning(false)} />}
-          <Button variant="outline" size="lg" onClick={() => setScanning(true)} disabled={pending || !scannerSupported()}>
+          <Button variant="outline" size="lg" onClick={() => setScanning(true)} disabled={pending || !ts.ready || !scannerSupported()}>
             <ScanLine /> QRを読み取る
           </Button>
           <form
@@ -142,7 +148,7 @@ export function PortalLoginPage({ portal }: { portal: Portal }) {
             className="flex gap-2"
           >
             <Input value={token} onChange={(e) => setToken(e.target.value)} autoCapitalize="none" autoCorrect="off" placeholder="QRの文字列(FES1:…)" aria-label="QRの文字列" />
-            <Button type="submit" variant="outline" disabled={pending || !token.trim()}>
+            <Button type="submit" variant="outline" disabled={pending || !ts.ready || !token.trim()}>
               ログイン
             </Button>
           </form>
@@ -183,7 +189,10 @@ export function RegisterPage() {
   const [agree, setAgree] = useState(false);
   const { settings } = useAuth();
   const hasLegal = settings.legal.TERMS !== null || settings.legal.PRIVACY !== null;
-  const { pending, error, run } = useAction();
+  const { pending, error, run: run0 } = useAction();
+  const ts = useTurnstile();
+  const run = (fn: () => Promise<void>) => run0(fn).finally(() => ts.reset());
+  const profile = useProfileForm(settings.profile, null);
 
   if (me) return <Navigate to={ROLE_HOME[me.user.role]} replace />;
 
@@ -192,7 +201,8 @@ export function RegisterPage() {
     void run(async () => {
       setMe(
         await api<MeResponse>("/auth/register", {
-          body: { email, password, nickname, agree: hasLegal ? agree : undefined },
+          body: { email, password, nickname, agree: hasLegal ? agree : undefined, ...profile.body() },
+          headers: ts.headers(),
         }),
       );
     });
@@ -210,6 +220,7 @@ export function RegisterPage() {
         <Field label="パスワード" hint="8文字以上。忘れた場合は全体管理者が再設定します">
           <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" minLength={8} required />
         </Field>
+        <ProfileFields form={profile} />
         {hasLegal && (
           <label className="flex items-start gap-2 text-sm">
             <Checkbox checked={agree} onCheckedChange={(v) => setAgree(v === true)} className="mt-0.5" />
@@ -230,8 +241,9 @@ export function RegisterPage() {
           </label>
         )}
         {settings.globalExpiry && <p className="text-xs text-muted-foreground">ウォレットの有効期限は {settings.globalExpiry.replaceAll("-", "/")} までです。</p>}
-        <ErrorText message={error} />
-        <Button type="submit" size="lg" disabled={pending || (hasLegal && !agree)}>
+        <TurnstileWidget ts={ts} />
+        <ErrorText message={error ?? profile.problem()} />
+        <Button type="submit" size="lg" disabled={pending || !ts.ready || !!profile.problem() || (hasLegal && !agree)}>
           {pending ? "登録中…" : "登録してはじめる"}
         </Button>
       </form>

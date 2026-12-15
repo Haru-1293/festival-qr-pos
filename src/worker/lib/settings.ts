@@ -19,6 +19,11 @@ export const SETTING_KEYS = {
   analytics: "analytics.ids",
   /** GA4 の Measurement Protocol の API シークレット(公開しない。PIN_PEPPER があれば暗号化して保存) */
   analyticsSecret: "analytics.secret",
+  /** お客様の属性(生徒・保護者など)の入力のオン・オフと、必須かどうか */
+  profile: "profile.config",
+  /** Cloudflare Turnstile(bot排除)の設定。サイトキーは公開、シークレットキーは非公開 */
+  turnstile: "turnstile.config",
+  turnstileSecret: "turnstile.secret",
   allergenImageCacheSeconds: "images.allergen_cache_seconds",
 } as const;
 

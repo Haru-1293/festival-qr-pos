@@ -169,7 +169,7 @@ sleep 1
 expect "通知なしならお知らせは増えない" 1 "$(sqlv "SELECT COUNT(*) FROM announcements WHERE kind='SALE'")"
 req $ANON GET /api/public/shops/$SA/menu; expect "固定額: 250" 250 "$(jget "['items'][0]['salePrice']")"
 
-echo "== プッシュは購読者全員へ(1回の上限を超える分は定期実行が続きを送る) =="
+echo "== プッシュは購読者全員へ(1回の上限を超える分はキューが続きを送る) =="
 sub $ALICE "http://127.0.0.1:$PORT/ok/2"; check "Aliceの2台目" 200
 sub $ALICE "http://127.0.0.1:$PORT/ok/3"; check "Aliceの3台目" 200
 sub $BOB "http://127.0.0.1:$PORT/ok/4"; check "Bobの端末(運営お知らせはオフ)" 200
@@ -178,11 +178,11 @@ req $ADMIN POST /api/notices/admin/news '{"title":"全員へ","body":"分割し�
 expect "対象は3台(オフのBobを除く)" 3 "$(jget "['target']")"
 expect "最初の1まとまりは2台" 2 "$(jget "['pushed']")"
 expect "未送信が残っている" 0 "$(sqlv "SELECT push_done FROM announcements WHERE title='全員へ'")"
-curl -s -o /dev/null "$BASE/cdn-cgi/handler/scheduled"; sleep 2
-expect "定期実行で残りも送られ、送信済み3台" 3 "$(sqlv "SELECT push_sent FROM announcements WHERE title='全員へ'")"
+for i in $(seq 1 20); do [ "$(sqlv "SELECT push_done FROM announcements WHERE title='全員へ'")" = 1 ] && break; sleep 1; done
+expect "キューの合図で残りも送られ、送信済み3台" 3 "$(sqlv "SELECT push_sent FROM announcements WHERE title='全員へ'")"
 expect "送り終えた印" 1 "$(sqlv "SELECT push_done FROM announcements WHERE title='全員へ'")"
 curl -s -o /dev/null "$BASE/cdn-cgi/handler/scheduled"; sleep 1
-expect "もう一度動いても増えない" 3 "$(sqlv "SELECT push_sent FROM announcements WHERE title='全員へ'")"
+expect "保険のcronが動いても増えない" 3 "$(sqlv "SELECT push_sent FROM announcements WHERE title='全員へ'")"
 expect "疑似サービスに届いたのは3件" $((BEFORE+3)) "$(out)"
 
 echo "== お知らせはMarkdownで書ける =="

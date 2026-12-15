@@ -1,6 +1,7 @@
 import { Download, FileUp, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ShopDto } from "@shared/api";
+import type { ProfileChoiceAdmin } from "@shared/profile";
 import { ErrorText, Field } from "@/components/Shell";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -91,6 +92,14 @@ export function BulkUserImport({ scope, onDone }: { scope: Scope; onDone?: () =>
   const shops = isAdmin ? scope.shops : [];
   const [kind, setKind] = useState<Kind>("CLERK");
   const [shopId, setShopId] = useState(CSV_SHOP); // 全体管理者: CSVの店舗列で指定(または画面で1店舗にまとめて指定)
+  // お客様の一括登録: 全員に付ける属性(生徒など)
+  const NO_ATTR = "__none__";
+  const [attrs, setAttrs] = useState<ProfileChoiceAdmin[]>([]);
+  const [attr, setAttr] = useState(NO_ATTR);
+  useEffect(() => {
+    if (!isAdmin) return;
+    api<{ choices: ProfileChoiceAdmin[] }>("/admin/settings/profile").then((r) => setAttrs(r.choices)).catch(() => undefined);
+  }, [isAdmin]);
   const [rows, setRows] = useState<Row[] | null>(null);
   const [fileName, setFileName] = useState("");
   const [results, setResults] = useState<Result[] | null>(null);
@@ -104,7 +113,7 @@ export function BulkUserImport({ scope, onDone }: { scope: Scope; onDone?: () =>
   const idLabel = kinds.find((k) => k.id === kind)!.idLabel;
   const defaultShop = isAdmin && shopId !== CSV_SHOP ? shopId : undefined;
   const base = isAdmin ? "/admin/users/bulk" : `/shops/${scope.shopId}/staff/bulk`;
-  const body = (r: Row[]) => (isAdmin ? { kind, shopId: defaultShop, rows: r } : { kind, rows: r });
+  const body = (r: Row[]) => (isAdmin ? { kind, shopId: defaultShop, ...(kind === "CUSTOMER" && attr !== NO_ATTR ? { profileChoiceId: attr } : {}), rows: r } : { kind, rows: r });
 
   const reset = () => { setRows(null); setResults(null); setFileName(""); setError(null); setProgress(null); };
 
@@ -212,6 +221,17 @@ export function BulkUserImport({ scope, onDone }: { scope: Scope; onDone?: () =>
               <SelectContent>{kinds.map((k) => <SelectItem key={k.id} value={k.id}>{k.label}</SelectItem>)}</SelectContent>
             </Select>
           </Field>
+          {kind === "CUSTOMER" && isAdmin && attrs.length > 0 && (
+            <Field label="属性" hint="登録する全員に付けます(「一括登録だけ」の選択肢もここで選べます)。学校名は、あとから本人がマイページで入力します">
+              <Select value={attr} onValueChange={(v) => { setAttr(v); reset(); }} disabled={busy}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NO_ATTR}>付けない</SelectItem>
+                  {attrs.map((a) => <SelectItem key={a.id} value={a.id}>{a.label}{a.bulkOnly ? "(一括登録だけ)" : ""}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </Field>
+          )}
           {needShop && isAdmin && (
             <Field label="店舗" hint="CSVの4列目に店舗を書いた行はそちらが優先、空の行はここで選んだ店舗になります">
               <Select value={shopId} onValueChange={(v) => { setShopId(v); reset(); }} disabled={busy}>
