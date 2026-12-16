@@ -106,7 +106,7 @@ export function PortalLoginPage({ portal }: { portal: Portal }) {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     setWrongRole(null);
-    void run(async () => accept(await api<MeResponse>("/auth/login", { body: { loginId, password }, headers: ts.headers() })));
+    ts.whenReady((headers) => void run(async () => accept(await api<MeResponse>("/auth/login", { body: { loginId, password }, headers }))));
   };
 
   return (
@@ -128,8 +128,8 @@ export function PortalLoginPage({ portal }: { portal: Portal }) {
         </Field>
         <TurnstileWidget ts={ts} />
         <ErrorText message={wrongRole ?? error} />
-        <Button type="submit" size="lg" disabled={pending || !ts.ready}>
-          {pending ? "ログイン中…" : "ログイン"}
+        <Button type="submit" size="lg" disabled={pending || ts.waiting}>
+          {pending ? "ログイン中…" : ts.waiting ? "確認中…" : "ログイン"}
         </Button>
       </form>
 

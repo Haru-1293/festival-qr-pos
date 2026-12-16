@@ -46,7 +46,28 @@ export function useTurnstile() {
   }, []);
   /** API に付けるヘッダー(オフのときは空) */
   const headers = useCallback((): Record<string, string> => (enabled && token ? { "x-turnstile-token": token } : {}), [enabled, token]);
-  return { enabled, token, setToken, resetKey, reset, headers, ready: !enabled || !!token };
+  // 確認が終わる前に押されたら、終わりしだい自動で実行する(パスワードマネージャーの自動入力で、すぐ送信されても待たせない)
+  const queued = useRef<((h: Record<string, string>) => void) | null>(null);
+  const [waiting, setWaiting] = useState(false);
+  useEffect(() => {
+    if (token && queued.current) {
+      const fn = queued.current;
+      queued.current = null;
+      setWaiting(false);
+      fn({ "x-turnstile-token": token });
+    }
+  }, [token]);
+  /** 確認済みならすぐ、まだなら済みしだい fn を実行する */
+  const whenReady = useCallback(
+    (fn: (h: Record<string, string>) => void) => {
+      if (!enabled) return fn({});
+      if (token) return fn({ "x-turnstile-token": token });
+      queued.current = fn;
+      setWaiting(true);
+    },
+    [enabled, token],
+  );
+  return { enabled, token, setToken, resetKey, reset, headers, whenReady, waiting, ready: !enabled || !!token };
 }
 
 export function TurnstileWidget({ ts }: { ts: ReturnType<typeof useTurnstile> }) {
