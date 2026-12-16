@@ -8,7 +8,7 @@ import { MenuList } from "@/components/MenuList";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { api } from "@/lib/api";
-import { useAuth } from "@/lib/auth";
+import { isCustomerMe, useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 
 /** 店舗画像の大きさ(小・中・大)。一覧用は大きめ、メニューの見出し用はやや小さめ */
@@ -27,7 +27,7 @@ export function ShopMenu({ shop, defaultOpen = false }: { shop: PublicShopDto; d
   const [sale, setSale] = useState<PublicSaleInfo | null>(null);
   const mc = useMenuCart(shop.id, items, shop.name);
   // お客様がログインしていて、全体管理者がカート入りQRをオンにしているときだけ、カートを使える
-  const cartOn = settings.cartOrder && me?.user.role === "CUSTOMER";
+  const cartOn = settings.cartOrder && isCustomerMe(me);
   // GA4: メニューの表示(view_item_list)と、セールの表示(view_promotion)。同じ内容は1回だけ送る
   const sentList = useRef<string | null>(null);
   const sentPromo = useRef<string | null>(null);

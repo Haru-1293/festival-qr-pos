@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { api, errorMessage } from "@/lib/api";
 import { useConfirm, useNotify } from "@/lib/confirm";
@@ -96,6 +97,11 @@ export function BulkUserImport({ scope, onDone }: { scope: Scope; onDone?: () =>
   const NO_ATTR = "__none__";
   const [attrs, setAttrs] = useState<ProfileChoiceAdmin[]>([]);
   const [attr, setAttr] = useState(NO_ATTR);
+  // 店員・店舗責任者を、お客様(ウォレット・マイページ)としても使うアカウントで登録する / 属性を本人が変えられないよう固定する(全体管理者だけ)
+  const [alsoCustomer, setAlsoCustomer] = useState(false);
+  const [lock, setLock] = useState(false);
+  const staffKind = kind === "CLERK" || kind === "SHOP_MANAGER";
+  const takesAttr = isAdmin && (kind === "CUSTOMER" || (staffKind && alsoCustomer));
   useEffect(() => {
     if (!isAdmin) return;
     api<{ choices: ProfileChoiceAdmin[] }>("/admin/settings/profile").then((r) => setAttrs(r.choices)).catch(() => undefined);
@@ -113,7 +119,7 @@ export function BulkUserImport({ scope, onDone }: { scope: Scope; onDone?: () =>
   const idLabel = kinds.find((k) => k.id === kind)!.idLabel;
   const defaultShop = isAdmin && shopId !== CSV_SHOP ? shopId : undefined;
   const base = isAdmin ? "/admin/users/bulk" : `/shops/${scope.shopId}/staff/bulk`;
-  const body = (r: Row[]) => (isAdmin ? { kind, shopId: defaultShop, ...(kind === "CUSTOMER" && attr !== NO_ATTR ? { profileChoiceId: attr } : {}), rows: r } : { kind, rows: r });
+  const body = (r: Row[]) => (isAdmin ? { kind, shopId: defaultShop, ...(staffKind ? { alsoCustomer } : {}), ...(takesAttr && attr !== NO_ATTR ? { profileChoiceId: attr, profileLocked: lock } : {}), rows: r } : { kind, ...(staffKind ? { alsoCustomer } : {}), rows: r });
 
   const reset = () => { setRows(null); setResults(null); setFileName(""); setError(null); setProgress(null); };
 
@@ -221,7 +227,16 @@ export function BulkUserImport({ scope, onDone }: { scope: Scope; onDone?: () =>
               <SelectContent>{kinds.map((k) => <SelectItem key={k.id} value={k.id}>{k.label}</SelectItem>)}</SelectContent>
             </Select>
           </Field>
-          {kind === "CUSTOMER" && isAdmin && attrs.length > 0 && (
+          {staffKind && (
+            <label className="flex items-start gap-2 text-sm">
+              <Switch checked={alsoCustomer} onCheckedChange={(v) => { setAlsoCustomer(v); reset(); }} disabled={busy} className="mt-0.5" />
+              <span>
+                お客様のアカウントとしても使う
+                <span className="block text-xs text-muted-foreground">全員に、ウォレット・マイページも同じアカウントで使えるようにします(生徒が店員をしながら買い物もする場合)</span>
+              </span>
+            </label>
+          )}
+          {takesAttr && attrs.length > 0 && (
             <Field label="属性" hint="登録する全員に付けます(「一括登録だけ」の選択肢もここで選べます)。学校名は、あとから本人がマイページで入力します">
               <Select value={attr} onValueChange={(v) => { setAttr(v); reset(); }} disabled={busy}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
@@ -230,6 +245,15 @@ export function BulkUserImport({ scope, onDone }: { scope: Scope; onDone?: () =>
                   {attrs.map((a) => <SelectItem key={a.id} value={a.id}>{a.label}{a.bulkOnly ? "(一括登録だけ)" : ""}</SelectItem>)}
                 </SelectContent>
               </Select>
+              {attr !== NO_ATTR && (
+                <label className="mt-2 flex items-start gap-2 text-sm">
+                  <Switch checked={lock} onCheckedChange={(v) => { setLock(v); reset(); }} disabled={busy} className="mt-0.5" />
+                  <span>
+                    属性を固定する(本人は変えられません)
+                    <span className="block text-xs text-muted-foreground">変えられるのは全体管理者だけです。「ユーザー一覧」の「属性」から変更できます</span>
+                  </span>
+                </label>
+              )}
             </Field>
           )}
           {needShop && isAdmin && (

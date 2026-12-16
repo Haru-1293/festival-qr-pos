@@ -113,3 +113,6 @@ export function useAuth(): AuthState {
   if (!ctx) throw new Error("AuthProvider が必要です");
   return ctx;
 }
+
+/** お客様の機能(ウォレット・マイページ)を使えるアカウント: お客様、またはお客様としても使う店員・店舗責任者 */
+export const isCustomerMe = (me: MeResponse | null | undefined): boolean => !!me && (me.user.role === "CUSTOMER" || me.user.customerMode === true);

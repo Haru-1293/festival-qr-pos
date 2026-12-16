@@ -1,4 +1,4 @@
-import { UserRound } from "lucide-react";
+import { Lock, UserRound } from "lucide-react";
 import { useState } from "react";
 import { SCHOOL_NAME_MAX, type MyProfile, type ProfileChoicePublic, type ProfileSettings } from "@shared/profile";
 import type { MeResponse } from "@shared/api";
@@ -91,6 +91,25 @@ export function ProfileCard() {
   const [saved, setSaved] = useState(false);
   const { act, save } = useSaveProfile(form, () => setSaved(true));
   if (!settings.profile.enabled || (settings.profile.choices.length === 0 && !mine?.choiceId)) return null;
+  if (mine?.locked && mine.label) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <UserRound className="size-5" /> あなたについて
+          </CardTitle>
+          <CardDescription>運営が設定しているため、ここからは変更できません</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-1 text-sm">
+          <p className="flex items-center gap-2 font-semibold">
+            <Lock className="size-4 text-muted-foreground" /> {mine.label}
+          </p>
+          {mine.schoolName && <p className="text-muted-foreground">{mine.schoolName}</p>}
+          <p className="mt-1 text-xs text-muted-foreground">変更したいときは、運営(実行委員会)にお問い合わせください。</p>
+        </CardContent>
+      </Card>
+    );
+  }
   const problem = form.problem();
   const dirty = form.choiceId !== (mine?.choiceId ?? null) || (form.current?.askSchool && form.schoolName.trim() !== (mine?.schoolName ?? ""));
   return (

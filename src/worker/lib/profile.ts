@@ -80,9 +80,9 @@ export async function resolveProfileInput(
 export async function loadMyProfile(db: D1Database, userId: string): Promise<MyProfile | undefined> {
   const cfg = await getProfileConfig(db);
   const row = await db
-    .prepare("SELECT u.profile_choice_id, u.school_name, c.label, c.ask_school, c.bulk_only FROM users u LEFT JOIN profile_choices c ON c.id = u.profile_choice_id WHERE u.id = ?")
+    .prepare("SELECT u.profile_choice_id, u.school_name, u.profile_locked, c.label, c.ask_school, c.bulk_only FROM users u LEFT JOIN profile_choices c ON c.id = u.profile_choice_id WHERE u.id = ?")
     .bind(userId)
-    .first<{ profile_choice_id: string | null; school_name: string | null; label: string | null; ask_school: number | null; bulk_only: number | null }>();
+    .first<{ profile_choice_id: string | null; school_name: string | null; label: string | null; ask_school: number | null; bulk_only: number | null; profile_locked: number }>();
   if (!row) return undefined;
   const has = row.profile_choice_id !== null && row.label !== null;
   const askSchool = row.ask_school === 1;
@@ -92,6 +92,8 @@ export async function loadMyProfile(db: D1Database, userId: string): Promise<MyP
     askSchool,
     schoolName: row.school_name,
     bulkOnly: row.bulk_only === 1,
-    needsInput: cfg.enabled && cfg.required && (!has || (askSchool && !row.school_name)),
+    locked: row.profile_locked === 1,
+    // 固定されているときは、本人には入力を求めない(全体管理者が設定する)
+    needsInput: cfg.enabled && cfg.required && row.profile_locked !== 1 && (!has || (askSchool && !row.school_name)),
   };
 }

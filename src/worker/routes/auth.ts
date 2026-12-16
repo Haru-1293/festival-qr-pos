@@ -17,7 +17,7 @@ import { capByGlobal } from "../lib/globalExpiry";
 import { currentLegalVersions } from "../lib/legal";
 import { buildLoginQrIssue, isLoginQrRole, isUniqueViolation, readLoginQr, roleOfLoginQr } from "../lib/users";
 import { vaultSecret } from "../lib/vault";
-import { requireAuth } from "../middleware/auth";
+import { isCustomerAccount, requireAuth } from "../middleware/auth";
 import { emailSchema, nicknameSchema, passwordSchema } from "../lib/validation";
 
 async function verifyOwnPassword(c: Context<AppEnv>, userId: string, password: string) {
@@ -32,20 +32,22 @@ interface MeRow {
   login_id: string | null;
   shop_id: string | null;
   shop_name: string | null;
+  customer_mode: number;
 }
 
 /** ログイン中ユーザーの表示用情報(顧客はウォレットも返す) */
 export async function loadMe(db: D1Database, auth: Pick<AuthContext, "userId">): Promise<MeResponse> {
   const row = await db
     .prepare(
-      `SELECT u.id, u.role, u.nickname, u.login_id, u.shop_id, s.display_name AS shop_name
+      `SELECT u.id, u.role, u.nickname, u.login_id, u.shop_id, u.customer_mode, s.display_name AS shop_name
          FROM users u LEFT JOIN shops s ON s.id = u.shop_id WHERE u.id = ?`,
     )
     .bind(auth.userId)
     .first<MeRow>();
   if (!row) throw unauthorized();
   let wallet: WalletSummary | null = null;
-  if (row.role === "CUSTOMER") {
+  const customer = row.role === "CUSTOMER" || row.customer_mode === 1;
+  if (customer) {
     const w = await db
       .prepare("SELECT id, balance, status, expires_at FROM wallets WHERE owner_user_id = ?")
       .bind(row.id)
@@ -60,9 +62,10 @@ export async function loadMe(db: D1Database, auth: Pick<AuthContext, "userId">):
       loginId: row.login_id,
       shopId: row.shop_id,
       shopName: row.shop_name,
+      ...(row.customer_mode === 1 ? { customerMode: true } : {}),
     },
     wallet,
-    ...(row.role === "CUSTOMER" ? { profile: await loadMyProfile(db, row.id) } : {}),
+    ...(customer ? { profile: await loadMyProfile(db, row.id) } : {}),
   };
 }
 
@@ -241,10 +244,11 @@ export const authRoutes = new Hono<AppEnv>()
     zValidator("json", z.object({ choiceId: z.string().max(40).nullable(), schoolName: z.string().max(200).nullish() })),
     async (c) => {
       const auth = requireAuth(c);
-      if (auth.role !== "CUSTOMER") throw forbidden();
+      if (!isCustomerAccount(auth)) throw forbidden();
       const b = c.req.valid("json");
       const db = c.env.DB;
-      const cur = await db.prepare("SELECT profile_choice_id FROM users WHERE id = ?").bind(auth.userId).first<{ profile_choice_id: string | null }>();
+      const cur = await db.prepare("SELECT profile_choice_id, profile_locked FROM users WHERE id = ?").bind(auth.userId).first<{ profile_choice_id: string | null; profile_locked: number }>();
+      if (cur?.profile_locked === 1) throw forbidden("属性は運営が設定しているため、変更できません", "PROFILE_LOCKED");
       const next = await resolveProfileInput(db, { choiceId: b.choiceId, schoolName: b.schoolName }, { current: cur?.profile_choice_id });
       if (!next.choiceId && (await getProfileConfig(db)).required) throw badRequest("属性を選んでください", "PROFILE_REQUIRED");
       await db.batch([
@@ -260,7 +264,7 @@ export const authRoutes = new Hono<AppEnv>()
     zValidator("json", z.object({ clientId: z.string().regex(/^[0-9A-Za-z._-]{1,64}$/), sessionId: z.string().regex(/^[0-9]{1,20}$/).nullable().optional() })),
     async (c) => {
       const auth = requireAuth(c);
-      if (auth.role !== "CUSTOMER") return c.json({ ok: true });
+      if (!isCustomerAccount(auth)) return c.json({ ok: true });
       const b = c.req.valid("json");
       await c.env.DB.prepare("UPDATE users SET ga_client_id = ?, ga_session_id = ?, ga_synced_at = ? WHERE id = ?").bind(b.clientId, b.sessionId ?? null, Date.now(), auth.userId).run();
       return c.json({ ok: true });

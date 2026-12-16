@@ -6,6 +6,8 @@ import { auditStmt } from "./audit";
 import { randomToken, sha256Hex } from "./crypto";
 import { conflict } from "./errors";
 import { newId } from "./ids";
+import { DEFAULT_EXPIRY_POLICY, getExpiryPolicy, resolveExpiry } from "./expiry";
+import { capByGlobal } from "./globalExpiry";
 
 export function isUniqueViolation(e: unknown, column: string): boolean {
   return e instanceof Error && e.message.includes("UNIQUE constraint failed") && e.message.includes(column);
@@ -17,25 +19,39 @@ interface NewStaff {
   loginId: string;
   passwordHash: string;
   nickname: string;
+  /** お客様(ウォレット・マイページ)としても使う(店員・店舗責任者) */
+  alsoCustomer?: boolean;
+  profileChoiceId?: string | null;
+  profileLocked?: boolean;
+}
+
+/** お客様のウォレットを作る SQL 文(期限は設定どおり)。持ち主1人につき1つ */
+export async function newWalletStmt(db: D1Database, userId: string, now: number) {
+  const baseExpiry = resolveExpiry(await getExpiryPolicy(db), now) ?? resolveExpiry(DEFAULT_EXPIRY_POLICY, now)!;
+  const expiresAt = await capByGlobal(db, baseExpiry, now);
+  return db.prepare("INSERT INTO wallets (id, owner_user_id, balance, status, expires_at, created_at) VALUES (?, ?, 0, 'ACTIVE', ?, ?)").bind(newId(), userId, expiresAt, now);
 }
 
 /** 店員・店舗責任者・全体管理者を作成する(ログインID重複は 409) */
 export async function createStaffUser(db: D1Database, actor: AuthContext, s: NewStaff): Promise<string> {
   const id = newId();
+  const now = Date.now();
+  const customer = !!s.alsoCustomer && (s.role === "CLERK" || s.role === "SHOP_MANAGER");
   try {
     await db.batch([
       db
         .prepare(
-          `INSERT INTO users (id, role, login_id, password_hash, nickname, shop_id, status, created_at, created_by)
-           VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?)`,
+          `INSERT INTO users (id, role, login_id, password_hash, nickname, shop_id, status, created_at, created_by, customer_mode, profile_choice_id, profile_set_at, profile_locked)
+           VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?, ?, ?)`,
         )
-        .bind(id, s.role, s.loginId, s.passwordHash, s.nickname, s.shopId, Date.now(), actor.userId),
+        .bind(id, s.role, s.loginId, s.passwordHash, s.nickname, s.shopId, now, actor.userId, customer ? 1 : 0, customer ? (s.profileChoiceId ?? null) : null, customer && s.profileChoiceId ? now : null, customer && s.profileChoiceId && s.profileLocked ? 1 : 0),
+      ...(customer ? [await newWalletStmt(db, id, now)] : []),
       auditStmt(db, {
         actor,
         action: "user.create",
         targetType: "user",
         targetId: id,
-        after: { role: s.role, loginId: s.loginId, nickname: s.nickname, shopId: s.shopId },
+        after: { role: s.role, loginId: s.loginId, nickname: s.nickname, shopId: s.shopId, ...(customer ? { alsoCustomer: true } : {}) },
       }),
     ]);
   } catch (e) {
@@ -132,6 +148,11 @@ interface UserRow {
   status: UserDto["status"];
   created_at: number;
   qr_issued_at: number | null;
+  customer_mode: number;
+  profile_locked: number;
+  profile_choice_id: string | null;
+  school_name: string | null;
+  profile_label: string | null;
 }
 
 export async function listUsers(
@@ -141,8 +162,9 @@ export async function listUsers(
   const where: string[] = ["u.status <> 'DELETED'"];
   const args: unknown[] = [];
   if (filter.role) {
-    where.push("u.role = ?");
-    args.push(filter.role);
+    // お客様の一覧には、お客様としても使う店員・店舗責任者も含める
+    where.push(filter.role === "CUSTOMER" ? "(u.role = 'CUSTOMER' OR u.customer_mode = 1)" : "u.role = ?");
+    if (filter.role !== "CUSTOMER") args.push(filter.role);
   }
   if (filter.roles?.length) {
     where.push(`u.role IN (${filter.roles.map(() => "?").join(",")})`);
@@ -165,9 +187,9 @@ export async function listUsers(
   }
   const { results } = await db
     .prepare(
-      `SELECT u.id, u.role, u.login_id, u.nickname, u.shop_id, s.display_name AS shop_name, u.status, u.created_at,
+      `SELECT u.id, u.role, u.login_id, u.nickname, u.shop_id, s.display_name AS shop_name, u.status, u.created_at, u.customer_mode, u.profile_locked, u.profile_choice_id, u.school_name, pc.label AS profile_label,
               (SELECT q.issued_at FROM reception_login_qrs q WHERE q.user_id = u.id AND q.revoked_at IS NULL) AS qr_issued_at
-         FROM users u LEFT JOIN shops s ON s.id = u.shop_id
+         FROM users u LEFT JOIN shops s ON s.id = u.shop_id LEFT JOIN profile_choices pc ON pc.id = u.profile_choice_id
         WHERE ${where.join(" AND ")}
         ORDER BY u.created_at DESC, u.id DESC LIMIT ?`,
     )
@@ -183,6 +205,11 @@ export async function listUsers(
     status: r.status,
     createdAt: r.created_at,
     loginQrIssuedAt: r.qr_issued_at,
+    customerMode: r.customer_mode === 1,
+    profileLabel: r.profile_label,
+    profileChoiceId: r.profile_choice_id,
+    schoolName: r.school_name,
+    profileLocked: r.profile_locked === 1,
   }));
 }
 

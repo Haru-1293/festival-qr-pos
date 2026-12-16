@@ -20,8 +20,9 @@ import { newId } from "../lib/ids";
 import { listPlaces } from "../lib/places";
 import { historyStmt } from "../lib/shopname";
 import { DEFAULT_IMAGE_CACHE_SECONDS, MAX_IMAGE_CACHE_SECONDS, MAX_LOGIN_LIMIT_ATTEMPTS, MAX_LOGIN_LIMIT_WINDOW, MAX_RESET_TTL_MINUTES, SETTING_KEYS, getShopImageSize, getCartOrderEnabled, getTheme, getResetTtlMinutes, getLoginLimit, getAnalytics, getCurrency, getImageCacheSeconds, getOperations, resetImageCacheMemo, DEFAULT_ALLERGEN_IMAGE_CACHE_SECONDS, getAllergenImageCacheSeconds, resetAllergenImageCacheMemo, setSettingStmt } from "../lib/settings";
-import { collectLoginQrs, readLoginQr, buildReceptionQrIssue, createStaffUser, getUserBasic, isUniqueViolation, listUsers } from "../lib/users";
+import { newWalletStmt, collectLoginQrs, readLoginQr, buildReceptionQrIssue, createStaffUser, getUserBasic, isUniqueViolation, listUsers } from "../lib/users";
 import { nicknameSchema, passwordSchema, staffLoginIdSchema } from "../lib/validation";
+import { BULK_CHARGE_EXECUTE_MAX, BULK_CHARGE_VALIDATE_MAX, bulkChargeRowSchema, executeBulkCharge, validateBulkCharge } from "../lib/bulkCharge";
 import { BULK_EXECUTE_MAX, BULK_KINDS, BULK_VALIDATE_MAX, TEMPLATE_MAX_CHARS, bulkRowSchema, createBulkUser, loadShops, resolveTemplate, saveTemplate, validateBulk } from "../lib/bulkUsers";
 import { requireAuth, requireRole } from "../middleware/auth";
 
@@ -280,7 +281,7 @@ export const adminRoutes = new Hono<AppEnv>()
     "/users/shop-manager",
     zValidator(
       "json",
-      z.object({ shopId: idSchema, loginId: staffLoginIdSchema, password: passwordSchema, nickname: nicknameSchema }),
+      z.object({ shopId: idSchema, loginId: staffLoginIdSchema, password: passwordSchema, nickname: nicknameSchema, alsoCustomer: z.boolean().default(false) }),
     ),
     async (c) => {
       const auth = requireAuth(c);
@@ -293,6 +294,7 @@ export const adminRoutes = new Hono<AppEnv>()
         loginId: b.loginId,
         passwordHash: await hashPassword(b.password),
         nickname: b.nickname,
+        alsoCustomer: b.alsoCustomer,
       });
       return c.json({ id }, 201);
     },
@@ -311,15 +313,16 @@ export const adminRoutes = new Hono<AppEnv>()
   // 登録: 行ごとに独立して登録する(失敗した行があっても、ほかの行は登録される)。画面から少しずつ呼ぶ
   .post(
     "/users/bulk",
-    zValidator("json", z.object({ kind: z.enum(BULK_KINDS), shopId: idSchema.optional(), profileChoiceId: z.string().max(40).nullish(), rows: z.array(bulkRowSchema).min(1).max(BULK_EXECUTE_MAX, `一度に登録できるのは${BULK_EXECUTE_MAX}行までです`) })),
+    zValidator("json", z.object({ kind: z.enum(BULK_KINDS), shopId: idSchema.optional(), profileChoiceId: z.string().max(40).nullish(), profileLocked: z.boolean().default(false), alsoCustomer: z.boolean().default(false), rows: z.array(bulkRowSchema).min(1).max(BULK_EXECUTE_MAX, `一度に登録できるのは${BULK_EXECUTE_MAX}行までです`) })),
     async (c) => {
       const auth = requireAuth(c);
-      const { kind, shopId, rows, profileChoiceId } = c.req.valid("json");
+      const { kind, shopId, rows, profileChoiceId, profileLocked, alsoCustomer } = c.req.valid("json");
       const shops = await loadShops(c.env.DB);
       // お客様の一括登録に付ける属性(機能がオフなら付けない。「一括登録だけ」の選択肢もここでは付けられる)
-      const profile = kind === "CUSTOMER" && profileChoiceId ? await resolveProfileInput(c.env.DB, { choiceId: profileChoiceId }, { viaBulk: true }) : { choiceId: null };
+      const takesProfile = kind === "CUSTOMER" || (alsoCustomer && (kind === "CLERK" || kind === "SHOP_MANAGER"));
+      const profile = takesProfile && profileChoiceId ? await resolveProfileInput(c.env.DB, { choiceId: profileChoiceId }, { viaBulk: true }) : { choiceId: null };
       const results = [];
-      for (const r of rows) results.push(await createBulkUser(c.env.DB, auth, kind, shops, { defaultShopId: shopId, profileChoiceId: profile.choiceId }, r));
+      for (const r of rows) results.push(await createBulkUser(c.env.DB, auth, kind, shops, { defaultShopId: shopId, profileChoiceId: profile.choiceId, profileLocked: profileLocked && !!profile.choiceId, alsoCustomer }, r));
       c.header("Cache-Control", "no-store");
       return c.json({ results });
     },
@@ -467,6 +470,93 @@ export const adminRoutes = new Hono<AppEnv>()
       return c.json({ ok: true });
     },
   )
+  // お客様としても使う設定(店員・店舗責任者)。オンにするとウォレットを作る。オフにしても、残高があるうちはウォレットは残る
+  .patch("/users/:id/customer-mode", idParam, zValidator("json", z.object({ enabled: z.boolean() })), async (c) => {
+    const auth = requireAuth(c);
+    const { id } = c.req.valid("param");
+    const { enabled } = c.req.valid("json");
+    const db = c.env.DB;
+    const target = await getUserBasic(db, id);
+    if (!target || (target.role !== "CLERK" && target.role !== "SHOP_MANAGER")) throw notFound("店員・店舗責任者が見つかりません");
+    const w = await db.prepare("SELECT id, balance FROM wallets WHERE owner_user_id = ?").bind(id).first<{ id: string; balance: number }>();
+    if (!enabled && w && w.balance > 0) throw badRequest("ウォレットに残高があるため、お客様としての利用はやめられません。残高をなくしてからにしてください", "WALLET_NOT_EMPTY");
+    await db.batch([
+      db.prepare("UPDATE users SET customer_mode = ? WHERE id = ?").bind(enabled ? 1 : 0, id),
+      ...(enabled && !w ? [await newWalletStmt(db, id, Date.now())] : []),
+      auditStmt(db, { actor: auth, action: enabled ? "user.customer_mode_on" : "user.customer_mode_off", targetType: "user", targetId: id }),
+    ]);
+    return c.json({ ok: true });
+  })
+  // 属性(生徒など)・学校名・固定を、全体管理者が設定する。固定すると、本人はマイページで変えられない
+  .put(
+    "/users/:id/profile",
+    idParam,
+    zValidator("json", z.object({ choiceId: z.string().max(40).nullable(), schoolName: z.string().max(200).nullish(), locked: z.boolean().default(false) })),
+    async (c) => {
+      const auth = requireAuth(c);
+      const { id } = c.req.valid("param");
+      const b = c.req.valid("json");
+      const db = c.env.DB;
+      const u = await db.prepare("SELECT role, customer_mode, profile_choice_id, school_name, profile_locked FROM users WHERE id = ? AND status <> 'DELETED'").bind(id).first<{ role: string; customer_mode: number; profile_choice_id: string | null; school_name: string | null; profile_locked: number }>();
+      if (!u || (u.role !== "CUSTOMER" && u.customer_mode !== 1)) throw notFound("お客様が見つかりません");
+      // 管理者はどの選択肢(「一括登録だけ」も)でも付けられる。学校名を聞く選択肢でも、学校名は空でよい
+      const next = await resolveProfileInput(db, { choiceId: b.choiceId, schoolName: b.schoolName }, { viaBulk: true });
+      if (b.locked && !next.choiceId) throw badRequest("固定するには、属性を選んでください");
+      await db.batch([
+        db.prepare("UPDATE users SET profile_choice_id = ?, school_name = ?, profile_set_at = ?, profile_locked = ? WHERE id = ?").bind(next.choiceId, next.schoolName, next.choiceId ? Date.now() : null, b.locked && next.choiceId ? 1 : 0, id),
+        auditStmt(db, { actor: auth, action: "user.profile", targetType: "user", targetId: id, before: { choiceId: u.profile_choice_id, schoolName: u.school_name, locked: u.profile_locked === 1 }, after: { ...next, locked: b.locked && !!next.choiceId } }),
+      ]);
+      return c.json({ ok: true });
+    },
+  )
+  // ---------- 一括チャージ(全体管理者。学校が事前に集めた分を、アカウントのウォレットに入れる) ----------
+  // 対象の一覧(属性で絞る)。画面で金額を付けて、事前チェック → 実行 の順に進める
+  .get("/wallets/bulk-charge/targets", zValidator("query", z.object({ attributeId: z.string().max(40).optional(), q: z.string().trim().max(60).optional() })), async (c) => {
+    const { attributeId, q } = c.req.valid("query");
+    const where = ["(u.role = 'CUSTOMER' OR u.customer_mode = 1)", "u.status = 'ACTIVE'", "u.login_id IS NOT NULL"];
+    const args: unknown[] = [];
+    if (attributeId === "__none__") where.push("u.profile_choice_id IS NULL");
+    else if (attributeId) {
+      where.push("u.profile_choice_id = ?");
+      args.push(attributeId);
+    }
+    if (q) {
+      const like = `%${q.replace(/[%_\\]/g, (m) => `\\${m}`)}%`;
+      where.push("(u.nickname LIKE ? ESCAPE '\\' OR u.login_id LIKE ? ESCAPE '\\')");
+      args.push(like, like);
+    }
+    const { results } = await c.env.DB
+      .prepare(`SELECT u.login_id, u.nickname, w.balance FROM users u LEFT JOIN wallets w ON w.owner_user_id = u.id WHERE ${where.join(" AND ")} ORDER BY u.created_at, u.id LIMIT ${BULK_CHARGE_VALIDATE_MAX + 1}`)
+      .bind(...args)
+      .all<{ login_id: string; nickname: string; balance: number | null }>();
+    const more = results.length > BULK_CHARGE_VALIDATE_MAX;
+    return c.json({ users: (more ? results.slice(0, BULK_CHARGE_VALIDATE_MAX) : results).map((r) => ({ loginId: r.login_id, nickname: r.nickname, balance: r.balance ?? 0 })), more });
+  })
+  .post("/wallets/bulk-charge/validate", zValidator("json", z.object({ rows: z.array(bulkChargeRowSchema).min(1, "行がありません").max(BULK_CHARGE_VALIDATE_MAX, `一度にチェックできるのは${BULK_CHARGE_VALIDATE_MAX}行までです`) })), async (c) => {
+    c.header("Cache-Control", "no-store");
+    return c.json({ results: await validateBulkCharge(c.env.DB, c.req.valid("json").rows) });
+  })
+  .post(
+    "/wallets/bulk-charge",
+    zValidator("json", z.object({ batchId: z.string().regex(/^[0-9A-Za-z_-]{8,64}$/), label: z.string().trim().min(1, "名前(メモ)を入力してください").max(100), rows: z.array(bulkChargeRowSchema).min(1).max(BULK_CHARGE_EXECUTE_MAX, `一度に入れられるのは${BULK_CHARGE_EXECUTE_MAX}行までです`) })),
+    async (c) => {
+      const auth = requireAuth(c);
+      const b = c.req.valid("json");
+      c.header("Cache-Control", "no-store");
+      return c.json({ results: await executeBulkCharge(c.env.DB, auth, b.batchId, b.label, b.rows) });
+    },
+  )
+  // 過去の一括チャージ(まとまりごとの人数・合計)
+  .get("/wallets/bulk-charge/batches", async (c) => {
+    const { results } = await c.env.DB
+      .prepare(
+        `SELECT b.id, b.label, b.created_at, u.nickname AS by_nickname, COUNT(l.id) AS n, COALESCE(SUM(l.amount), 0) AS units
+           FROM bulk_charge_batches b JOIN users u ON u.id = b.created_by LEFT JOIN wallet_ledger l ON l.ref_type = 'BULK_CHARGE' AND l.ref_id = b.id
+          GROUP BY b.id ORDER BY b.created_at DESC LIMIT 50`,
+      )
+      .all<{ id: string; label: string; created_at: number; by_nickname: string; n: number; units: number }>();
+    return c.json({ batches: results.map((r) => ({ id: r.id, label: r.label, createdAt: r.created_at, by: r.by_nickname, count: r.n, units: r.units })) });
+  })
   // 利用停止/再開。停止時はそのユーザーのセッションを破棄する
   .patch(
     "/users/:id/status",

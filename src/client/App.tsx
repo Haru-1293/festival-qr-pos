@@ -39,7 +39,7 @@ import { PageSkeleton } from "@/components/ui/skeleton";
 import { prefetchScreens } from "@/lib/lazyRetry";
 import { ConsoleLayout, Page, type NavItem } from "@/components/layout/ConsoleLayout";
 import { RoleGate } from "@/components/layout/RoleGate";
-import { AuthProvider, useAuth } from "@/lib/auth";
+import { AuthProvider, isCustomerMe, useAuth } from "@/lib/auth";
 import { ConfirmProvider } from "@/lib/confirm";
 import { useOnline } from "@/lib/useOnline";
 import { ForgotPasswordPage, PortalLoginPage, RegisterPage, ResetPasswordPage, SetupPage } from "@/pages/AuthPages";
@@ -217,7 +217,7 @@ function Analytics() {
   const { settings } = useAuth();
   const { me } = useAuth();
   const { ga4Id, gtmId, currency } = settings.analytics;
-  const customerId = me?.user.role === "CUSTOMER" ? me.user.id : null;
+  const customerId = me && isCustomerMe(me) ? me.user.id : null;
   useEffect(() => {
     const ids = { ga4Id, gtmId, currency };
     loadAnalytics(ids, pathname);
@@ -265,7 +265,7 @@ export default function App() {
               <Route
                 path="/my"
                 element={
-                  <RoleGate roles={["CUSTOMER"]} loginPath="/login">
+                  <RoleGate roles={["CUSTOMER"]} loginPath="/login" customerAlso>
                     <ConsoleLayout nav={CUSTOMER_NAV} brand="マイページ" />
                   </RoleGate>
                 }

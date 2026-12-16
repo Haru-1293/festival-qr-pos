@@ -8,12 +8,13 @@ import { ROLE_HOME } from "@/lib/roleHome";
 import { Link } from "react-router-dom";
 
 /** 指定した役割でログインしているときだけ中身を出す。未ログインならその役割のログイン画面へ */
-export function RoleGate({ roles, loginPath, children }: { roles: Role[]; loginPath: string; children: ReactNode }) {
+/** customerAlso: お客様としても使う設定の店員・店舗責任者も通す(マイページ用) */
+export function RoleGate({ roles, loginPath, children, customerAlso }: { roles: Role[]; loginPath: string; children: ReactNode; customerAlso?: boolean }) {
   const { me, loading, logout } = useAuth();
   const loc = useLocation();
   if (loading) return <div className="p-8 text-center text-sm text-muted-foreground">読み込み中…</div>;
   if (!me) return <Navigate to={loginPath} replace state={{ from: loc.pathname }} />;
-  if (!roles.includes(me.user.role)) {
+  if (!roles.includes(me.user.role) && !(customerAlso && me.user.customerMode)) {
     return (
       <div className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-4 px-4 py-8">
         <Card>

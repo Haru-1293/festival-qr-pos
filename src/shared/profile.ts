@@ -27,6 +27,8 @@ export interface MyProfile {
   schoolName: string | null;
   /** いまの選択肢は、一括登録だけで付くもの(自分では選び直せない) */
   bulkOnly: boolean;
+  /** 運営が固定していて、本人は変えられない */
+  locked: boolean;
   /** 必須なのに未入力(学校名も含む)。マイページを開いたときに入力を求める */
   needsInput: boolean;
 }

@@ -7,6 +7,7 @@ import { LoginQrBulkPrint } from "@/components/LoginQrBulkPrint";
 import { BulkUserImport } from "@/pages/admin/BulkUserImport";
 import { LoginQrDialog } from "@/components/LoginQrDialog";
 import { ErrorText, Field } from "@/components/Shell";
+import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -36,6 +37,7 @@ export function StaffManager({ shopId }: { shopId: string }) {
     role: Role;
     shopName?: string | null;
   } | null>(null);
+  const [alsoCustomer, setAlsoCustomer] = useState(false);
   const create = useAction();
   const row = useAction();
 
@@ -52,7 +54,7 @@ export function StaffManager({ shopId }: { shopId: string }) {
     e.preventDefault();
     void create.run(async () => {
       await api(`/shops/${shopId}/staff`, {
-        body: { loginId, password, nickname, role },
+        body: { loginId, password, nickname, role, alsoCustomer },
       });
       setLoginId("");
       setNickname("");
@@ -166,6 +168,13 @@ export function StaffManager({ shopId }: { shopId: string }) {
             <Field label="初期パスワード" hint="8文字以上。店員に直接伝えてください">
               <Input type="text" value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} autoComplete="off" required />
             </Field>
+            <label className="flex items-start gap-2 text-sm">
+              <Switch checked={alsoCustomer} onCheckedChange={setAlsoCustomer} className="mt-0.5" />
+              <span>
+                お客様のアカウントとしても使う
+                <span className="block text-xs text-muted-foreground">ウォレット・マイページを、同じアカウントで使えます(生徒が店員をしながら買い物もする場合)</span>
+              </span>
+            </label>
             <ErrorText message={create.error} />
             <Button type="submit" disabled={create.pending}>
               {create.pending ? "登録中…" : "登録する"}

@@ -4,6 +4,7 @@ import type { ReceptionQrIssued, ShopDto, UserDto } from "@shared/api";
 import { ROLE_LABELS, type Role } from "@shared/roles";
 import { LoginQrDialog } from "@/components/LoginQrDialog";
 import { ErrorText, Field } from "@/components/Shell";
+import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -13,6 +14,8 @@ import { useAction } from "@/lib/useAction";
 import { formatDateTime } from "@/lib/utils";
 import { useConfirm, useNotify, usePrompt } from "@/lib/confirm";
 import { LoginQrBulkPrint } from "@/components/LoginQrBulkPrint";
+import { BulkCharge } from "./BulkCharge";
+import { UserAccountBadges, UserAccountButtons } from "./UserAccountTools";
 import { BulkUserImport } from "./BulkUserImport";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
@@ -78,6 +81,7 @@ export function AdminUsers() {
   const [mNick, setMNick] = useState("");
   const [mLogin, setMLogin] = useState("");
   const [mPass, setMPass] = useState("");
+  const [mCustomer, setMCustomer] = useState(false);
   const manager = useAction();
   const submitManager = (e: FormEvent) => {
     e.preventDefault();
@@ -88,6 +92,7 @@ export function AdminUsers() {
           loginId: mLogin,
           password: mPass,
           nickname: mNick,
+          alsoCustomer: mCustomer,
         },
       });
       setMNick("");
@@ -223,6 +228,13 @@ export function AdminUsers() {
               <Field label="初期パスワード" hint="8文字以上。本人に直接伝えてください">
                 <Input value={mPass} onChange={(e) => setMPass(e.target.value)} minLength={8} autoComplete="off" required />
               </Field>
+              <label className="flex items-start gap-2 text-sm">
+                <Switch checked={mCustomer} onCheckedChange={setMCustomer} className="mt-0.5" />
+                <span>
+                  お客様のアカウントとしても使う
+                  <span className="block text-xs text-muted-foreground">ウォレット・マイページを、同じアカウントで使えます(生徒が店舗を担当しながら買い物もする場合)</span>
+                </span>
+              </label>
               <ErrorText message={manager.error} />
               <Button type="submit" disabled={manager.pending}>
                 登録する
@@ -261,6 +273,8 @@ export function AdminUsers() {
       </div>
 
       <BulkUserImport scope={{ kind: "ADMIN", shops }} />
+
+      <BulkCharge />
 
       <LoginQrBulkPrint scope={{ kind: "ADMIN" }} />
 
@@ -309,6 +323,7 @@ export function AdminUsers() {
                 </div>
                 <div className="flex shrink-0 gap-1.5">
                   <Badge variant="muted">{ROLE_LABELS[u.role]}</Badge>
+                  <UserAccountBadges u={u} />
                   {u.status !== "ACTIVE" && <Badge variant="warning">停止中</Badge>}
                 </div>
               </div>
@@ -339,6 +354,7 @@ export function AdminUsers() {
                     <span className="self-center text-xs text-muted-foreground">{u.loginQrIssuedAt ? `QR発行 ${formatDateTime(u.loginQrIssuedAt)}` : "有効なQRなし"}</span>
                   </>
                 )}
+                <UserAccountButtons u={u} onChanged={load} />
                 <Button size="sm" variant="outline" onClick={() => toggle(u)} disabled={row.pending}>
                   {u.status === "ACTIVE" ? "利用停止" : "再開"}
                 </Button>

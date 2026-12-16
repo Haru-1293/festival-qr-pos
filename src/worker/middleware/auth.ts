@@ -30,6 +30,7 @@ interface SessionRow {
   nickname: string;
   login_id: string | null;
   shop_id: string | null;
+  customer_mode: number;
 }
 
 /** Cookie からセッションを復元して c.var.auth に入れる。無効なら Cookie を消す */
@@ -40,7 +41,7 @@ export const sessionLoader = createMiddleware<AppEnv>(async (c, next) => {
     const hash = await sha256Hex(sid);
     const now = Date.now();
     const row = await c.env.DB.prepare(
-      `SELECT s.id_hash, s.last_seen_at, u.id, u.role, u.nickname, u.login_id, u.shop_id
+      `SELECT s.id_hash, s.last_seen_at, u.id, u.role, u.nickname, u.login_id, u.shop_id, u.customer_mode
          FROM sessions s JOIN users u ON u.id = s.user_id
         WHERE s.id_hash = ? AND s.expires_at > ? AND u.status = 'ACTIVE'`,
     )
@@ -54,6 +55,7 @@ export const sessionLoader = createMiddleware<AppEnv>(async (c, next) => {
         nickname: row.nickname,
         loginId: row.login_id,
         shopId: row.shop_id,
+        customerMode: row.customer_mode === 1,
       });
       if (now - row.last_seen_at > 60_000) {
         try {
@@ -82,6 +84,15 @@ export function requireRole(...roles: Role[]) {
   return createMiddleware<AppEnv>(async (c, next) => {
     const auth = requireAuth(c);
     if (!roles.includes(auth.role)) throw forbidden();
+    await next();
+  });
+}
+
+/** お客様の機能(ウォレット・マイページ)を使えること: お客様のアカウント、またはお客様としても使う設定の店員・店舗責任者 */
+export const isCustomerAccount = (auth: Pick<AuthContext, "role" | "customerMode">) => auth.role === "CUSTOMER" || auth.customerMode;
+export function requireCustomer() {
+  return createMiddleware<AppEnv>(async (c, next) => {
+    if (!isCustomerAccount(requireAuth(c))) throw forbidden();
     await next();
   });
 }

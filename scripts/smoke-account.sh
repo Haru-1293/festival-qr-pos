@@ -1,0 +1,171 @@
+#!/usr/bin/env bash
+# お客様の属性(生徒・保護者・中学生・小学生未満)のスモークテスト。前提: preview が 4173 で動き、DBが空であること。
+BASE=${BASE:-http://127.0.0.1:4173}
+SETUP_TOKEN=${SETUP_TOKEN:-local-setup-token-for-testing}
+TMP=$(mktemp -d)
+pass=0; fail=0
+cd "$(dirname "$0")/.." || exit 1
+
+req() { # req <jar> <METHOD> <path> [json]
+  local jar=$1 method=$2 path=$3 body=${4:-}
+  local args=(-s -o "$TMP/body" -w '%{http_code}' -X "$method" -b "$jar" -c "$jar" -H "Origin: $BASE")
+  [ -n "$body" ] && args+=(-H 'content-type: application/json' --data "$body")
+  curl "${args[@]}" "$BASE$path" > "$TMP/code"
+}
+code() { cat "$TMP/code"; }
+body() { cat "$TMP/body"; }
+jget() { python3 -I -c "import sys,json;d=json.load(open('$TMP/body'));print(eval('d'+sys.argv[1]))" "$1"; }
+check() { if [ "$(code)" = "$2" ]; then pass=$((pass+1)); echo "  ok   $1 ($2)"; else fail=$((fail+1)); echo "  FAIL $1: expected $2 got $(code): $(body | head -c 300)"; fi; }
+expect() { # expect <name> <expected> <actual>
+  if [ "$2" = "$3" ]; then pass=$((pass+1)); echo "  ok   $1 ($3)"; else fail=$((fail+1)); echo "  FAIL $1: expected '$2' got '$3'"; fi
+}
+sql() { npx wrangler d1 execute DB --local --json --command "$1" 2>/dev/null | python3 -I -c "import json,sys;r=json.load(sys.stdin)[0]['results'];print(json.dumps(r))"; }
+sqlv() { sql "$1" | python3 -I -c "import json,sys;r=json.load(sys.stdin);print(list(r[0].values())[0] if r else '')"; }
+rid() { python3 -I -c "import uuid;print(uuid.uuid4().hex)"; }
+myBalance() { req "$1" GET /api/auth/me; jget "['wallet']['balance']"; }
+newQr() { req "$1" POST /api/wallet/qr '{}'; jget "['token']"; }
+lookup() { req "$1" POST /api/reception/lookup "{\"token\":\"$2\"}"; }
+
+scan() { # scan <clerkJar> <token> <itemsJson>
+  req "$1" POST /api/pos/$SA/pay/scan "{\"token\":\"$2\",\"items\":$3}"
+}
+commit() { # commit <jar> <session> <requestId> <expectedTotal>
+  req "$1" POST /api/pos/$SA/pay/$2/commit "{\"requestId\":\"$3\",\"expectedTotal\":$4}"
+}
+charge() { # charge <receptionJar> <customerJar> <yen>
+  local q; q=$(newQr "$2"); lookup "$1" "$q"; local l; l=$(jget "['lookupId']")
+  req "$1" POST /api/reception/charge "{\"lookupId\":\"$l\",\"requestId\":\"$(rid)\",\"cashAmount\":$3}"
+}
+items() { python3 -I -c "
+import json,sys
+a=sys.argv[1:]
+print(json.dumps([{'productId':a[i],'quantity':int(a[i+1])} for i in range(0,len(a),2)]))" "$@"; }
+
+
+ADMIN=$TMP/admin.jar; BOB=$TMP/bob.jar; ALICE=$TMP/alice.jar; R1=$TMP/r1.jar; MGR=$TMP/mgr.jar; MGRB=$TMP/mgrb.jar
+CLERK=$TMP/clerk.jar; CLERKB=$TMP/clerkb.jar; ANON=$TMP/anon.jar
+SA=""
+scan() { req "$1" POST /api/pos/$SA/pay/scan "{\"token\":\"$2\",\"items\":$3}"; }
+commit() { req "$1" POST /api/pos/$SA/pay/$2/commit "{\"requestId\":\"$3\",\"expectedTotal\":$4}"; }
+
+
+
+echo "== 準備 =="
+curl -s -o "$TMP/body" -w '%{http_code}' -X POST -H "Origin: $BASE" -H 'content-type: application/json' -H "x-setup-token: $SETUP_TOKEN" -c $ADMIN --data '{"loginId":"admin","password":"adminpass1","nickname":"運営"}' $BASE/api/setup/admin > "$TMP/code"
+if [ "$(code)" != "201" ]; then req $ADMIN POST /api/auth/login '{"loginId":"admin","password":"adminpass1"}'; fi
+
+
+req $ADMIN POST /api/admin/shops '{"name":"3A 焼きそば","displayName":"3A 焼きそば"}'; SA=$(jget "['shop']['id']")
+req $ADMIN GET /api/admin/settings/profile
+STU=$(python3 -I -c "import json;print([c['id'] for c in json.load(open('$TMP/body'))['choices'] if c['label']=='生徒'][0])")
+PAR=$(python3 -I -c "import json;print([c['id'] for c in json.load(open('$TMP/body'))['choices'] if c['label']=='保護者'][0])")
+walletbal() { sqlv "SELECT COALESCE((SELECT w.balance FROM wallets w JOIN users u ON u.id=w.owner_user_id WHERE u.login_id='$1'),-1)"; }
+
+echo "== 一括登録: 属性+固定 =="
+CSV='[{"line":1,"loginId":"s1@example.com","password":"studentpw1","nickname":"生徒1"},{"line":2,"loginId":"s2@example.com","password":"studentpw2","nickname":"生徒2"}]'
+req $ADMIN POST /api/admin/users/bulk "{\"kind\":\"CUSTOMER\",\"profileChoiceId\":\"$STU\",\"profileLocked\":true,\"rows\":$CSV}"; check "属性+固定で一括登録" 200
+expect "2人が固定" 2 "$(sqlv "SELECT COUNT(*) FROM users WHERE profile_choice_id='$STU' AND profile_locked=1")"
+SJ=$TMP/s1.jar
+req $SJ POST /api/auth/login '{"loginId":"s1@example.com","password":"studentpw1"}'; check "生徒1ログイン" 200
+expect "固定の印が見える" "True" "$(jget "['profile']['locked']")"
+req $SJ PUT /api/auth/profile "{\"choiceId\":\"$PAR\",\"schoolName\":null}"; check "固定されていると本人は変えられない" 403
+expect "コード" "PROFILE_LOCKED" "$(jget "['error']['code']")"
+req $ADMIN PUT /api/admin/settings/profile '{"enabled":true,"required":true}'; check "必須にする" 200
+req $SJ GET /api/auth/me
+expect "固定の人には入力を求めない" "False" "$(jget "['profile']['needsInput']")"
+req $ADMIN PUT /api/admin/settings/profile '{"enabled":true,"required":false}'; check "任意に戻す" 200
+S1=$(sqlv "SELECT id FROM users WHERE login_id='s1@example.com'")
+req $ADMIN PUT /api/admin/users/$S1/profile "{\"choiceId\":\"$PAR\",\"locked\":true}"; check "全体管理者は変更できる" 200
+req $SJ GET /api/auth/me
+expect "変わった" "保護者" "$(jget "['profile']['label']")"
+req $ADMIN PUT /api/admin/users/$S1/profile '{"choiceId":null,"locked":true}'; check "属性なしでは固定できない" 400
+req $ADMIN PUT /api/admin/users/$S1/profile "{\"choiceId\":\"$PAR\",\"locked\":false}"; check "固定を外す" 200
+req $SJ PUT /api/auth/profile "{\"choiceId\":\"$PAR\",\"schoolName\":null}"; check "外せば本人も変えられる" 200
+req $MGR PUT /api/admin/users/$S1/profile '{"choiceId":null,"locked":false}'; check "管理者以外は不可(未ログイン)" 401
+
+echo "== 店員をお客様としても使う =="
+req $ADMIN POST /api/shops/$SA/staff '{"loginId":"clerk-plain","password":"clerkpass1","nickname":"ふつうの店員"}'; check "ふつうの店員" 201
+CP=$(jget "['id']")
+req $ADMIN POST /api/shops/$SA/staff '{"loginId":"clerk-both","password":"clerkpass1","nickname":"兼用の店員","alsoCustomer":true}'; check "兼用の店員を作成" 201
+CB=$(jget "['id']")
+expect "ウォレットができる" 1 "$(sqlv "SELECT COUNT(*) FROM wallets WHERE owner_user_id='$CB'")"
+expect "ふつうの店員にはウォレットなし" 0 "$(sqlv "SELECT COUNT(*) FROM wallets WHERE owner_user_id='$CP'")"
+CJ=$TMP/cb.jar; PJ=$TMP/cp.jar
+req $CJ POST /api/auth/login '{"loginId":"clerk-both","password":"clerkpass1"}'; check "兼用の店員がログイン" 200
+expect "お客様としても使う印" "True" "$(jget "['user']['customerMode']")"
+expect "ウォレットが見える" "0" "$(jget "['wallet']['balance']")"
+req $CJ GET /api/wallet/history; check "利用履歴が使える" 200
+req $CJ POST /api/wallet/qr '{}'; check "支払いQRを作れる" 200
+req $CJ GET /api/notifications; check "通知が使える" 200
+req $CJ GET /api/orders/$SA/active; check "店員としての機能も使える(注文一覧)" 200
+req $PJ POST /api/auth/login '{"loginId":"clerk-plain","password":"clerkpass1"}'; check "ふつうの店員がログイン" 200
+req $PJ GET /api/wallet/history; check "ふつうの店員はウォレットを使えない" 403
+req $PJ GET /api/notifications; check "通知も使えない" 403
+req $CJ PUT /api/auth/profile "{\"choiceId\":\"$PAR\",\"schoolName\":null}"; check "兼用の店員は属性を選べる" 200
+req $CJ POST /api/auth/delete-account '{"password":"clerkpass1"}'; check "退会はお客様のアカウントだけ" 403
+
+echo "== 後から切り替える =="
+req $ADMIN PATCH /api/admin/users/$CP/customer-mode '{"enabled":true}'; check "ふつうの店員を兼用にする" 200
+expect "ウォレットができた" 1 "$(sqlv "SELECT COUNT(*) FROM wallets WHERE owner_user_id='$CP'")"
+req $PJ GET /api/wallet/history; check "すぐ使える" 200
+req $ADMIN PATCH /api/admin/users/$CP/customer-mode '{"enabled":false}'; check "残高0ならやめられる" 200
+req $PJ GET /api/wallet/history; check "またウォレットは使えない" 403
+req $ADMIN PATCH /api/admin/users/$S1/customer-mode '{"enabled":true}'; check "お客様には切り替え不要(404)" 404
+req $ADMIN GET "/api/admin/users?role=CUSTOMER&limit=100"
+expect "お客様の一覧に兼用の店員も出る" 1 "$(python3 -I -c "import json;print(sum(1 for u in json.load(open('$TMP/body'))['users'] if u['loginId']=='clerk-both'))")"
+
+echo "== 店員の一括登録(兼用+属性+固定) =="
+ROWS='[{"line":1,"loginId":"stu-clerk1","password":"studentpw1","nickname":"生徒店員1"},{"line":2,"loginId":"stu-clerk2","password":"studentpw2","nickname":"生徒店員2"}]'
+req $ADMIN POST /api/admin/users/bulk "{\"kind\":\"CLERK\",\"shopId\":\"$SA\",\"alsoCustomer\":true,\"profileChoiceId\":\"$STU\",\"profileLocked\":true,\"rows\":$ROWS}"; check "兼用の店員を一括登録" 200
+expect "2人ともお客様としても使う" 2 "$(sqlv "SELECT COUNT(*) FROM users WHERE login_id LIKE 'stu-clerk%' AND customer_mode=1")"
+expect "2人ともウォレットあり" 2 "$(sqlv "SELECT COUNT(*) FROM wallets w JOIN users u ON u.id=w.owner_user_id WHERE u.login_id LIKE 'stu-clerk%'")"
+expect "属性が付き固定" 2 "$(sqlv "SELECT COUNT(*) FROM users WHERE login_id LIKE 'stu-clerk%' AND profile_choice_id='$STU' AND profile_locked=1")"
+ROWS2='[{"line":1,"loginId":"plain-clerk","password":"studentpw1","nickname":"ふつう"}]'
+req $ADMIN POST /api/admin/users/bulk "{\"kind\":\"CLERK\",\"shopId\":\"$SA\",\"rows\":$ROWS2}"; check "兼用でない一括登録" 200
+expect "ウォレットなし" 0 "$(sqlv "SELECT COUNT(*) FROM wallets w JOIN users u ON u.id=w.owner_user_id WHERE u.login_id='plain-clerk'")"
+req $ADMIN POST /api/shops/$SA/staff/bulk "{\"kind\":\"CLERK\",\"alsoCustomer\":true,\"rows\":[{\"line\":1,\"loginId\":\"shop-bulk\",\"password\":\"studentpw1\",\"nickname\":\"店の一括\"}]}"; check "店舗側の一括登録でも兼用にできる" 200
+expect "兼用" 1 "$(sqlv "SELECT customer_mode FROM users WHERE login_id='shop-bulk'")"
+SK=$TMP/sk.jar
+req $SK POST /api/auth/login '{"loginId":"stu-clerk1","password":"studentpw1"}'; check "兼用の店員(一括登録)ログイン" 200
+expect "固定されている" "True" "$(jget "['profile']['locked']")"
+
+echo "== 一括チャージ =="
+req $ADMIN GET "/api/admin/wallets/bulk-charge/targets?attributeId=$STU"; check "対象の一覧(属性で絞る)" 200
+expect "生徒の対象は3人(お客様2人のうち1人を保護者に変更済み→1人+兼用2人)" 3 "$(python3 -I -c "import json;print(len(json.load(open('$TMP/body'))['users']))")"
+RW='[{"line":1,"loginId":"s2@example.com","amount":1000},{"line":2,"loginId":"stu-clerk1","amount":500},{"line":3,"loginId":"nobody@example.com","amount":100},{"line":4,"loginId":"s2@example.com","amount":100}]'
+req $ADMIN POST /api/admin/wallets/bulk-charge/validate "{\"rows\":$RW}"; check "事前チェック" 200
+expect "結果: 良い・良い・ない・重複" "True,True,False,False" "$(python3 -I -c "import json;print(','.join(str(r['ok']) for r in json.load(open('$TMP/body'))['results']))")"
+expect "チェックでは残高は変わらない" 0 "$(walletbal s2@example.com)"
+BATCH=batch-test-0001
+RW2='[{"line":1,"loginId":"s2@example.com","amount":1000},{"line":2,"loginId":"stu-clerk1","amount":500},{"line":3,"loginId":"nobody@example.com","amount":100}]'
+req $ADMIN POST /api/admin/wallets/bulk-charge "{\"batchId\":\"$BATCH\",\"label\":\"学校集金\",\"rows\":$RW2}"; check "実行" 200
+expect "結果: 入る・入る・失敗" "True,True,False" "$(python3 -I -c "import json;print(','.join(str(r['ok']) for r in json.load(open('$TMP/body'))['results']))")"
+expect "s2の残高" 1000 "$(walletbal s2@example.com)"
+expect "兼用の店員の残高" 500 "$(walletbal stu-clerk1)"
+req $ADMIN POST /api/admin/wallets/bulk-charge "{\"batchId\":\"$BATCH\",\"label\":\"学校集金\",\"rows\":$RW2}"; check "同じまとまりの再送" 200
+expect "二重に入らない(s2)" 1000 "$(walletbal s2@example.com)"
+expect "二重に入らない(店員)" 500 "$(walletbal stu-clerk1)"
+expect "再送と分かる" "True" "$(python3 -I -c "import json;print(json.load(open('$TMP/body'))['results'][0].get('replayed'))")"
+req $ADMIN POST /api/admin/wallets/bulk-charge '{"batchId":"batch-test-0002","label":"追加","rows":[{"line":1,"loginId":"s2@example.com","amount":300}]}'; check "別のまとまりなら入る" 200
+expect "s2の残高" 1300 "$(walletbal s2@example.com)"
+expect "台帳(種類CHARGE・BULK_CHARGE)" 3 "$(sqlv "SELECT COUNT(*) FROM wallet_ledger WHERE kind='CHARGE' AND ref_type='BULK_CHARGE'")"
+expect "現金の記録(受付の締め)には入らない" 0 "$(sqlv "SELECT COUNT(*) FROM cash_events")"
+expect "台帳の残高が一致" 0 "$(sqlv "SELECT COUNT(*) FROM wallets w WHERE w.balance <> COALESCE((SELECT SUM(amount) FROM wallet_ledger l WHERE l.wallet_id=w.id),0)")"
+req $ADMIN POST /api/admin/wallets/bulk-charge '{"batchId":"batch-test-0003","label":"x","rows":[{"line":1,"loginId":"s2@example.com","amount":0}]}'; check "0円は400" 400
+req $ADMIN POST /api/admin/wallets/bulk-charge '{"batchId":"batch-test-0003","label":"x","rows":[{"line":1,"loginId":"s2@example.com","amount":1000001}]}'; check "上限超えは400" 400
+req $ADMIN POST /api/admin/wallets/bulk-charge '{"batchId":"short","label":"x","rows":[{"line":1,"loginId":"s2@example.com","amount":1}]}'; check "短いまとまりIDは400" 400
+S2=$(sqlv "SELECT id FROM users WHERE login_id='s2@example.com'")
+req $ADMIN PATCH /api/admin/users/$S2/status '{"status":"SUSPENDED"}'; check "停止" 200
+req $ADMIN POST /api/admin/wallets/bulk-charge '{"batchId":"batch-test-0004","label":"停止中","rows":[{"line":1,"loginId":"s2@example.com","amount":100}]}'; check "停止中は失敗として返る(200)" 200
+expect "入らない" "False" "$(python3 -I -c "import json;print(json.load(open('$TMP/body'))['results'][0]['ok'])")"
+expect "残高は変わらない" 1300 "$(walletbal s2@example.com)"
+req $ADMIN GET /api/admin/wallets/bulk-charge/batches; check "履歴" 200
+expect "まとまりは2つ以上" "True" "$(python3 -I -c "import json;print(len(json.load(open('$TMP/body'))['batches'])>=2)")"
+expect "合計(ポイント)" 1800 "$(python3 -I -c "import json;print([b['units'] for b in json.load(open('$TMP/body'))['batches'] if b['label']=='学校集金'][0]+[b['units'] for b in json.load(open('$TMP/body'))['batches'] if b['label']=='追加'][0])")"
+req $PJ POST /api/admin/wallets/bulk-charge '{"batchId":"batch-test-0005","label":"x","rows":[{"line":1,"loginId":"s2@example.com","amount":100}]}'; check "管理者以外は使えない" 403
+req $CJ GET /api/auth/me
+expect "兼用の店員の残高が見える" 0 "$(jget "['wallet']['balance']")"
+
+echo
+echo "pass=$pass fail=$fail"
+[ $fail -eq 0 ]

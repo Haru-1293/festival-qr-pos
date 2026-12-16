@@ -114,7 +114,7 @@ export const shopRoutes = new Hono<AppEnv>()
   .post(
     "/:shopId/staff",
     shopParam,
-    zValidator("json", z.object({ loginId: staffLoginIdSchema, password: passwordSchema, nickname: nicknameSchema, role: z.enum(["CLERK", "SHOP_MANAGER"]).default("CLERK") })),
+    zValidator("json", z.object({ loginId: staffLoginIdSchema, password: passwordSchema, nickname: nicknameSchema, role: z.enum(["CLERK", "SHOP_MANAGER"]).default("CLERK"), alsoCustomer: z.boolean().default(false) })),
     async (c) => {
       const auth = requireAuth(c);
       const { shopId } = c.req.valid("param");
@@ -128,6 +128,7 @@ export const shopRoutes = new Hono<AppEnv>()
         loginId: b.loginId,
         passwordHash: await hashPassword(b.password),
         nickname: b.nickname,
+        alsoCustomer: b.alsoCustomer,
       });
       return c.json({ id }, 201);
     },
@@ -148,15 +149,15 @@ export const shopRoutes = new Hono<AppEnv>()
   .post(
     "/:shopId/staff/bulk",
     shopParam,
-    zValidator("json", z.object({ kind: z.enum(["CLERK", "SHOP_MANAGER"]).default("CLERK"), rows: z.array(bulkRowSchema).min(1).max(BULK_EXECUTE_MAX, `一度に登録できるのは${BULK_EXECUTE_MAX}行までです`) })),
+    zValidator("json", z.object({ kind: z.enum(["CLERK", "SHOP_MANAGER"]).default("CLERK"), alsoCustomer: z.boolean().default(false), rows: z.array(bulkRowSchema).min(1).max(BULK_EXECUTE_MAX, `一度に登録できるのは${BULK_EXECUTE_MAX}行までです`) })),
     async (c) => {
       const auth = requireAuth(c);
       const { shopId } = c.req.valid("param");
       assertShopAccess(auth, shopId);
-      const { kind, rows } = c.req.valid("json");
+      const { kind, rows, alsoCustomer } = c.req.valid("json");
       const shops = await loadShops(c.env.DB);
       const results = [];
-      for (const r of rows) results.push(await createBulkUser(c.env.DB, auth, kind, shops, { forcedShopId: shopId }, r));
+      for (const r of rows) results.push(await createBulkUser(c.env.DB, auth, kind, shops, { forcedShopId: shopId, alsoCustomer }, r));
       c.header("Cache-Control", "no-store");
       return c.json({ results });
     },

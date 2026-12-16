@@ -6,11 +6,11 @@ import { badRequest } from "../lib/errors";
 import { newId } from "../lib/ids";
 import { getVapid, isAllowedEndpoint } from "../lib/webpush";
 import { zv as zValidator } from "../lib/validate";
-import { requireAuth, requireRole } from "../middleware/auth";
+import { requireAuth, requireCustomer } from "../middleware/auth";
 
 /** お客様の端末のプッシュ通知(呼び出しのお知らせ)の登録。購読は端末(ブラウザ)ごと */
 export const pushRoutes = new Hono<AppEnv>()
-  .use("*", requireRole("CUSTOMER"))
+  .use("*", requireCustomer())
   // 端末が購読するときに使うサーバーの公開鍵(VAPID)
   .get("/key", async (c) => {
     const v = await getVapid(c.env);

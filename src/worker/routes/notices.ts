@@ -73,7 +73,7 @@ export const noticeRoutes = new Hono<AppEnv>()
   .post("/admin/message", requireRole("ADMIN"), zValidator("json", z.object({ userId: idSchema, body })), async (c) => {
     const auth = requireAuth(c);
     const b = c.req.valid("json");
-    const u = await c.env.DB.prepare("SELECT id FROM users WHERE id = ? AND role = 'CUSTOMER' AND status <> 'DELETED'").bind(b.userId).first();
+    const u = await c.env.DB.prepare("SELECT id FROM users WHERE id = ? AND (role = 'CUSTOMER' OR customer_mode = 1) AND status <> 'DELETED'").bind(b.userId).first();
     if (!u) throw notFound("お客様が見つかりません");
     const r = await notifyUser(c.env, { userId: b.userId, kind: "ADMIN_MESSAGE", shopId: null, senderId: auth.userId, title: "運営からのメッセージ", body: b.body, origin: new URL(c.req.url).origin });
     await c.env.DB.batch([auditStmt(c.env.DB, { actor: auth, action: "notice.admin_message", targetType: "user", targetId: b.userId, after: { id: r.id, pushed: r.pushed } })]);

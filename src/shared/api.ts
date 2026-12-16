@@ -13,6 +13,8 @@ export interface SessionUser {
   loginId: string | null;
   shopId: string | null;
   shopName: string | null;
+  /** 店員・店舗責任者のアカウントを、お客様(ウォレット・マイページ)としても使っている */
+  customerMode?: boolean;
 }
 
 export interface WalletSummary {
@@ -59,6 +61,14 @@ export interface UserDto {
   createdAt: number;
   /** 受付担当者のみ: 有効なログインQRの発行日時(無ければ null) */
   loginQrIssuedAt: number | null;
+  /** お客様としても使うアカウント(店員・店舗責任者) */
+  customerMode: boolean;
+  /** 属性(生徒など)。未設定は null */
+  profileLabel: string | null;
+  profileChoiceId: string | null;
+  schoolName: string | null;
+  /** 属性を本人が変えられない(全体管理者だけが変更できる) */
+  profileLocked: boolean;
 }
 
 /** 受付ログインQRの発行結果。生トークンはこのレスポンスでしか返さない */

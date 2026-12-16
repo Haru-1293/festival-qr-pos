@@ -2,9 +2,8 @@ import { z } from "zod";
 import type { AuthContext } from "../env";
 import { auditStmt } from "./audit";
 import { hashPassword } from "./crypto";
-import { DEFAULT_EXPIRY_POLICY, getExpiryPolicy, resolveExpiry } from "./expiry";
-import { capByGlobal } from "./globalExpiry";
 import { newId } from "./ids";
+import { newWalletStmt } from "./users";
 import { emailSchema, nicknameSchema, passwordSchema, staffLoginIdSchema } from "./validation";
 
 /** CSVでまとめて登録できるアカウント種別(全体管理者は、安全のため対象外) */
@@ -44,6 +43,10 @@ export interface BulkScope {
   forcedShopId?: string | null;
   /** お客様の一括登録: 全員に付ける属性(生徒など。「一括登録だけ」の選択肢もここでだけ付けられる) */
   profileChoiceId?: string | null;
+  /** 属性を本人が変えられないようにする(全体管理者だけが指定できる) */
+  profileLocked?: boolean;
+  /** 店員・店舗責任者の登録: お客様(ウォレット・マイページ)としても使うアカウントにする */
+  alsoCustomer?: boolean;
 }
 
 export async function loadShops(db: D1Database): Promise<BulkShop[]> {
@@ -130,18 +133,20 @@ export async function createBulkUser(db: D1Database, actor: AuthContext, kind: B
   const now = Date.now();
   const passwordHash = await hashPassword(n.password);
   try {
-    const audit = auditStmt(db, { actor, action: "user.create", targetType: "user", targetId: id, after: { role: kind, loginId: n.loginId, nickname: n.nickname, shopId, bulk: true } });
+    const audit = auditStmt(db, { actor, action: "user.create", targetType: "user", targetId: id, after: { role: kind, loginId: n.loginId, nickname: n.nickname, shopId, bulk: true, ...(scope.alsoCustomer && kind !== "CUSTOMER" && kind !== "RECEPTION" ? { alsoCustomer: true } : {}), ...(scope.profileLocked && scope.profileChoiceId ? { profileLocked: true } : {}) } });
     if (kind === "CUSTOMER") {
-      const baseExpiry = resolveExpiry(await getExpiryPolicy(db), now) ?? resolveExpiry(DEFAULT_EXPIRY_POLICY, now)!;
-      const walletExpiresAt = await capByGlobal(db, baseExpiry, now);
       await db.batch([
-        db.prepare("INSERT INTO users (id, role, login_id, password_hash, nickname, status, created_at, created_by, profile_choice_id, profile_set_at) VALUES (?, 'CUSTOMER', ?, ?, ?, 'ACTIVE', ?, ?, ?, ?)").bind(id, n.loginId, passwordHash, n.nickname, now, actor.userId, scope.profileChoiceId ?? null, scope.profileChoiceId ? now : null),
-        db.prepare("INSERT INTO wallets (id, owner_user_id, balance, status, expires_at, created_at) VALUES (?, ?, 0, 'ACTIVE', ?, ?)").bind(newId(), id, walletExpiresAt, now),
+        db.prepare("INSERT INTO users (id, role, login_id, password_hash, nickname, status, created_at, created_by, profile_choice_id, profile_set_at, profile_locked) VALUES (?, 'CUSTOMER', ?, ?, ?, 'ACTIVE', ?, ?, ?, ?, ?)").bind(id, n.loginId, passwordHash, n.nickname, now, actor.userId, scope.profileChoiceId ?? null, scope.profileChoiceId ? now : null, scope.profileChoiceId && scope.profileLocked ? 1 : 0),
+        await newWalletStmt(db, id, now),
         audit,
       ]);
     } else {
+      // 店員・店舗責任者を「お客様としても使う」アカウントで登録する(生徒が店員をしながら買い物もする場合)
+      const alsoCustomer = !!scope.alsoCustomer && (kind === "CLERK" || kind === "SHOP_MANAGER");
+      const choice = alsoCustomer ? (scope.profileChoiceId ?? null) : null;
       await db.batch([
-        db.prepare("INSERT INTO users (id, role, login_id, password_hash, nickname, shop_id, status, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?)").bind(id, kind, n.loginId, passwordHash, n.nickname, kind === "RECEPTION" ? null : shopId, now, actor.userId),
+        db.prepare("INSERT INTO users (id, role, login_id, password_hash, nickname, shop_id, status, created_at, created_by, customer_mode, profile_choice_id, profile_set_at, profile_locked) VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?, ?, ?)").bind(id, kind, n.loginId, passwordHash, n.nickname, kind === "RECEPTION" ? null : shopId, now, actor.userId, alsoCustomer ? 1 : 0, choice, choice ? now : null, choice && scope.profileLocked ? 1 : 0),
+        ...(alsoCustomer ? [await newWalletStmt(db, id, now)] : []),
         audit,
       ]);
     }

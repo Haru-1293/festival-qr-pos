@@ -2,14 +2,15 @@ import { MyLoginQr } from "@/components/MyLoginQr";
 import { SiteFooter } from "@/components/SiteFooter";
 import { ProfilePrompt } from "@/components/ProfileFields";
 import { NotificationBell } from "@/components/NotificationBell";
-import { ChevronsLeft, ChevronsRight, LogOut, Menu, QrCode, type LucideIcon } from "lucide-react";
+import { ArrowLeftRight, ChevronsLeft, ChevronsRight, LogOut, Menu, QrCode, type LucideIcon } from "lucide-react";
 import { Suspense, useCallback, useEffect, useState } from "react";
-import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { ROLE_LABELS } from "@shared/roles";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { LOAD_FAILED_EVENT } from "@/lib/api";
-import { useAuth } from "@/lib/auth";
+import { isCustomerMe, useAuth } from "@/lib/auth";
+import { ROLE_HOME } from "@/lib/roleHome";
 import { useLocalStorage } from "@/lib/useLocalStorage";
 import { cn } from "@/lib/utils";
 
@@ -79,6 +80,7 @@ export function ConsoleLayout({ nav, brand }: { nav: NavItem[]; brand: string })
       document.removeEventListener("visibilitychange", back);
     };
   }, [reloadView]);
+  const inMyPage = loc.pathname === "/my" || loc.pathname.startsWith("/my/");
   const current = nav.find((n) => (n.end ? loc.pathname === n.to : loc.pathname === n.to || loc.pathname.startsWith(n.to + "/")));
 
   const user = me && (
@@ -165,7 +167,13 @@ export function ConsoleLayout({ nav, brand }: { nav: NavItem[]; brand: string })
             </p>
           </div>
           {me && <span className="hidden max-w-[12rem] truncate text-xs opacity-90 sm:inline">{me.user.nickname}</span>}
-          {me?.user.role === "CUSTOMER" && <NotificationBell />}
+          {inMyPage && <NotificationBell />}
+          {me?.user.customerMode && (
+            <Link to={inMyPage ? ROLE_HOME[me.user.role] : "/my"} className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-bold hover:bg-white/15" aria-label={inMyPage ? "店員の画面へ切り替える" : "お客様の画面(マイページ)へ切り替える"}>
+              <ArrowLeftRight className="size-4" />
+              <span className="hidden sm:inline">{inMyPage ? "店員の画面へ" : "マイページへ"}</span>
+            </Link>
+          )}
           <MyLoginQr>
             {(open) => (
               <button onClick={open} className="rounded-lg p-2 hover:bg-white/15 md:hidden" aria-label="自分のログインQR">
@@ -194,7 +202,7 @@ export function ConsoleLayout({ nav, brand }: { nav: NavItem[]; brand: string })
           <ErrorBoundary key={`${loc.pathname}:${viewKey}`}>
             <Suspense fallback={<div className="p-8 text-center text-sm text-muted-foreground">読み込み中…</div>}>
               <Outlet key={viewKey} />
-              {me?.user.role === "CUSTOMER" && <ProfilePrompt />}
+              {inMyPage && isCustomerMe(me) && <ProfilePrompt />}
             </Suspense>
           </ErrorBoundary>
         </main>

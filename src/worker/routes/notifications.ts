@@ -4,7 +4,7 @@ import { NOTIFICATION_KINDS, REQUIRED_KINDS, type NotificationDto, type Notifica
 import type { AppEnv } from "../env";
 import { badRequest } from "../lib/errors";
 import { zv as zValidator } from "../lib/validate";
-import { requireAuth, requireRole } from "../middleware/auth";
+import { requireAuth, requireCustomer } from "../middleware/auth";
 
 const ANNOUNCE_DAYS = 14; // 全員向けのお知らせを一覧に出す期間
 const BROADCAST_KINDS: NotificationKind[] = ["SALE", "SHOP_NEWS", "ADMIN_NEWS"];
@@ -23,7 +23,7 @@ function broadcastFilter(off: NotificationKind[]): { sql: string; binds: string[
 
 /** お客様の通知(アプリ内の通知一覧・未読・種類ごとの設定)。お客様だけ */
 export const notificationRoutes = new Hono<AppEnv>()
-  .use("*", requireRole("CUSTOMER"))
+  .use("*", requireCustomer())
   // 未読の数(ベルの数字)。軽いので、画面を開いている間は何度か呼ばれる
   .get("/unread", async (c) => {
     const auth = requireAuth(c);

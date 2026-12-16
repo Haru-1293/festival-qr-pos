@@ -75,7 +75,9 @@ export function PortalLoginPage({ portal }: { portal: Portal }) {
   // 入れたあとの確認: 役割が違えば、そのアカウントを使わせずにログアウトする
   const accept = useCallback(
     async (res: MeResponse) => {
-      if (res.user.role !== cfg.role) {
+      // お客様の入口には、お客様としても使う店員・店舗責任者のアカウントも入れる(マイページへ)
+      const asCustomer = cfg.role === "CUSTOMER" && res.user.customerMode === true;
+      if (res.user.role !== cfg.role && !asCustomer) {
         await api("/auth/logout", { method: "POST", body: {} }).catch(() => undefined);
         setWrongRole(`このアカウントは${ROLE_LABELS[res.user.role]}用です。${ROLE_LABELS[res.user.role]}のログイン画面からログインしてください(${ROLE_HOME[res.user.role]})`);
         return;

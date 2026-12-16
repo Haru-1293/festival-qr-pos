@@ -44,6 +44,8 @@ export interface AuthContext {
   nickname: string;
   loginId: string | null;
   shopId: string | null;
+  /** 店員・店舗責任者のアカウントを、お客様(ウォレット・マイページ)としても使う */
+  customerMode: boolean;
 }
 
 export interface Variables {

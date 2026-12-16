@@ -10,7 +10,7 @@ import { getCartOrderEnabled, getOperations } from "../lib/settings";
 import { quoteCart } from "../lib/order";
 import { cartSchema } from "./pos";
 import { orderNo } from "../lib/order";
-import { requireAuth, requireRole } from "../middleware/auth";
+import { requireAuth, requireCustomer } from "../middleware/auth";
 import { shopNameAtSql } from "../lib/shopname";
 
 const HISTORY_KINDS: Record<string, string[] | undefined> = {
@@ -29,7 +29,7 @@ const historyQuery = z.object({
 
 /** 顧客のウォレット。支払い・受付で使うスマホQRを発行する */
 export const walletRoutes = new Hono<AppEnv>()
-  .use("*", requireRole("CUSTOMER"))
+  .use("*", requireCustomer())
   // 受け取り待ちの注文(呼び出し番号)。受け渡し済み・取り消した注文は出さない。自分のウォレットの注文だけ
   .get("/active-orders", async (c) => {
     const auth = requireAuth(c);
