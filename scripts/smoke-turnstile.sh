@@ -76,7 +76,7 @@ req $ADMIN PUT /api/admin/settings/turnstile '{"enabled":true,"siteKey":null}'; 
 req $ADMIN PUT /api/admin/settings/turnstile '{"enabled":true,"siteKey":"0x4AAAAAAA-test_site"}'; check "シークレット無しではオンにできない" 400
 req $ADMIN PUT /api/admin/settings/turnstile '{"enabled":false,"siteKey":"<script>"}'; check "サイトキーの形式が不正" 400
 req $ANON PUT /api/admin/settings/turnstile '{"enabled":false,"siteKey":null}'; check "未ログインは401" 401
-req $ADMIN PUT /api/admin/settings/turnstile '{"enabled":true,"siteKey":"0x4AAAAAAA-test_site","secretKey":"sekret-ok"}'; check "オンにする" 200
+req $ADMIN PUT /api/admin/settings/turnstile '{"enabled":true,"loginMode":"always","siteKey":"0x4AAAAAAA-test_site","secretKey":"sekret-ok"}'; check "オンにする" 200
 expect "シークレットは返さず設定済みの印だけ" "True" "$(jget "['hasSecret']")"
 if grep -q "sekret-ok" "$TMP/body"; then fail=$((fail+1)); echo "  FAIL シークレットが応答に含まれている"; else pass=$((pass+1)); echo "  ok   シークレットは応答に含まれない"; fi
 req $ANON GET /api/settings/public
@@ -114,6 +114,31 @@ echo "== 接続できないとき =="
 tsreq $ADMIN PUT /api/admin/settings/turnstile '{"enabled":true,"siteKey":"0x4AAAAAAA-test_site","secretKey":"down"}' ""; check "(管理者の設定変更は確認不要)" 200
 tsreq $ANON POST /api/auth/login '{"loginId":"admin","password":"adminpass1"}' "good"; check "確認サービスが落ちているときは503" 503
 expect "コード" "BOT_CHECK_UNAVAILABLE" "$(errcode)"
+
+echo "== 失敗が続いたときだけ確認する(既定) =="
+req $ADMIN PUT /api/admin/settings/turnstile '{"enabled":true,"siteKey":"0x4AAAAAAA-test_site"}'; check "モードは省略なら変えない" 200
+expect "毎回のまま" "always" "$(jget "['loginMode']")"
+req $ADMIN PUT /api/admin/settings/turnstile '{"enabled":true,"loginMode":"onFailure","siteKey":"0x4AAAAAAA-test_site","secretKey":"sekret-ok"}'; check "失敗時のみに変更" 200
+req $ANON GET /api/settings/public
+expect "公開設定に反映" "onFailure" "$(python3 -I -c "import json;print(json.load(open('$TMP/body'))['turnstile']['loginMode'])")"
+sqlv "DELETE FROM login_failures" >/dev/null
+tsreq $ANON POST /api/auth/login '{"loginId":"admin","password":"adminpass1"}' ""; check "失敗が無ければ確認なしでログインできる" 200
+for i in 1 2 3; do tsreq $ANON POST /api/auth/login '{"loginId":"admin","password":"wrong"}' ""; check "失敗$i回目は確認なしで401" 401; done
+tsreq $ANON POST /api/auth/login '{"loginId":"admin","password":"adminpass1"}' ""; check "3回失敗したら、正しいパスワードでもトークンが要る" 400
+expect "コード" "TURNSTILE_REQUIRED" "$(errcode)"
+tsreq $ANON POST /api/auth/login '{"loginId":"admin","password":"adminpass1"}' "bad"; check "不正なトークンは403" 403
+tsreq $ANON POST /api/auth/login '{"loginId":"admin","password":"adminpass1"}' "good"; check "正しいトークンならログインできる" 200
+tsreq $ANON POST /api/auth/login '{"loginId":"admin","password":"adminpass1"}' ""; check "成功するとIDの数えが戻るが、同じIPの数えは残る" 400
+sqlv "DELETE FROM login_failures" >/dev/null
+echo "-- 別のIDを狙う場合(IPごと・IDごと)"
+for i in 1 2 3; do tsreq $ANON POST /api/auth/login '{"loginId":"nobody@example.com","password":"x"}' ""; done
+tsreq $ANON POST /api/auth/login '{"loginId":"alice@example.com","password":"alicepass1"}' ""; check "同じIPで3回失敗したら、ほかのIDでも確認が要る" 400
+sqlv "DELETE FROM login_failures" >/dev/null
+tsreq $ANON POST /api/auth/login '{"loginId":"alice@example.com","password":"alicepass1"}' ""; check "数えを消せば確認なし" 200
+echo "-- QRログインと登録は、このモードでも毎回確認"
+tsreq $R1 POST /api/auth/qr-login "{\"token\":\"$RA_TOK\"}" ""; check "QRログインはトークン必須" 400
+echo "-- 確認が必要になる前の失敗は、サービス停止の影響を受けない"
+sqlv "DELETE FROM login_failures" >/dev/null
 
 echo "== オフに戻す =="
 req $ADMIN PUT /api/admin/settings/turnstile '{"enabled":false,"siteKey":"0x4AAAAAAA-test_site"}'; check "オフ" 200

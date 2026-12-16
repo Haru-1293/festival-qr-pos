@@ -159,13 +159,15 @@ export function TurnstileCard() {
   const { refresh } = useAuth();
   const [enabled, setEnabled] = useState(false);
   const [siteKey, setSiteKey] = useState("");
+  const [loginMode, setLoginMode] = useState<"always" | "onFailure">("onFailure");
   const [secret, setSecret] = useState("");
   const [hasSecret, setHasSecret] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const act = useAction();
   useEffect(() => {
-    api<{ enabled: boolean; siteKey: string | null; hasSecret: boolean }>("/admin/settings/turnstile")
+    api<{ enabled: boolean; siteKey: string | null; loginMode: "always" | "onFailure"; hasSecret: boolean }>("/admin/settings/turnstile")
       .then((r) => {
+        setLoginMode(r.loginMode);
         setEnabled(r.enabled);
         setSiteKey(r.siteKey ?? "");
         setHasSecret(r.hasSecret);
@@ -186,9 +188,9 @@ export function TurnstileCard() {
           onSubmit={(e) => {
             e.preventDefault();
             void act.run(async () => {
-              const r = await api<{ enabled: boolean; siteKey: string | null; hasSecret: boolean }>("/admin/settings/turnstile", {
+              const r = await api<{ enabled: boolean; siteKey: string | null; loginMode: "always" | "onFailure"; hasSecret: boolean }>("/admin/settings/turnstile", {
                 method: "PUT",
-                body: { enabled, siteKey: siteKey.trim() || null, ...(secret.trim() ? { secretKey: secret.trim() } : {}) },
+                body: { enabled, loginMode, siteKey: siteKey.trim() || null, ...(secret.trim() ? { secretKey: secret.trim() } : {}) },
               });
               setEnabled(r.enabled);
               setSiteKey(r.siteKey ?? "");
@@ -203,6 +205,24 @@ export function TurnstileCard() {
             確認を行う
             <Switch checked={enabled} onCheckedChange={setEnabled} />
           </label>
+          <fieldset className="flex flex-col gap-2 text-sm">
+            <legend className="mb-1 font-medium">パスワードでのログイン</legend>
+            {(
+              [
+                ["onFailure", "失敗が続いたときだけ確認する(おすすめ)", "ふだんは待たずに入れます。同じ端末(IP)・同じIDで15分に3回失敗すると、以降は確認が出ます"],
+                ["always", "毎回確認する", "確認が終わるまで少し待つことがあります(押した後は自動で進みます)"],
+              ] as const
+            ).map(([v, t, d]) => (
+              <label key={v} className="flex items-start gap-2">
+                <input type="radio" name="loginMode" className="mt-1" checked={loginMode === v} onChange={() => setLoginMode(v)} />
+                <span>
+                  {t}
+                  <span className="block text-xs text-muted-foreground">{d}</span>
+                </span>
+              </label>
+            ))}
+            <p className="text-xs text-muted-foreground">QRログインと新規登録は、どちらの設定でも毎回確認します。</p>
+          </fieldset>
           <Field label="サイトキー" hint="公開してよいキーです(0x4… などで始まります)">
             <Input value={siteKey} onChange={(e) => setSiteKey(e.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} />
           </Field>

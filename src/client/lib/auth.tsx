@@ -10,7 +10,7 @@ interface PublicSettings {
   /** アクセス解析のID(GA4 / GTM)。お客様向けの画面だけで読み込む */
   analytics: AnalyticsSettings;
   profile: ProfileSettings;
-  turnstile: { enabled: boolean; siteKey: string | null };
+  turnstile: { enabled: boolean; siteKey: string | null; loginMode: "always" | "onFailure" };
   currency: CurrencySettings;
   festivalName: string;
   /** 緊急停止中か(お金が動く操作が止まる) */
@@ -41,7 +41,7 @@ interface AuthState {
 
 const AuthContext = createContext<AuthState | null>(null);
 
-const FALLBACK: PublicSettings = { currency: DEFAULT_CURRENCY, festivalName: "学園祭", emergency: { on: false, message: "" }, globalExpiry: null, legal: { TERMS: null, PRIVACY: null }, passwordReset: false, adminPasswordReset: false, theme: DEFAULT_THEME, cartOrder: false, analytics: DEFAULT_ANALYTICS, profile: DEFAULT_PROFILE_SETTINGS, turnstile: { enabled: false, siteKey: null } };
+const FALLBACK: PublicSettings = { currency: DEFAULT_CURRENCY, festivalName: "学園祭", emergency: { on: false, message: "" }, globalExpiry: null, legal: { TERMS: null, PRIVACY: null }, passwordReset: false, adminPasswordReset: false, theme: DEFAULT_THEME, cartOrder: false, analytics: DEFAULT_ANALYTICS, profile: DEFAULT_PROFILE_SETTINGS, turnstile: { enabled: false, siteKey: null, loginMode: "onFailure" } };
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<MeResponse | null>(null);

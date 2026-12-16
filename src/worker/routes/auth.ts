@@ -1,5 +1,5 @@
 import { loadMyProfile, resolveProfileInput, getProfileConfig } from "../lib/profile";
-import { turnstileGuard } from "../lib/turnstile";
+import { turnstileGuard, loginTurnstileGuard, recordLoginFailure, clearLoginFailures } from "../lib/turnstile";
 import { zv as zValidator } from "../lib/validate";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
@@ -147,7 +147,7 @@ export const authRoutes = new Hono<AppEnv>()
   // ログインID(顧客はメールアドレス)とパスワードでのログイン。全役割が使える。受付担当者は同時1端末のまま
   .post(
     "/login",
-    turnstileGuard,
+    loginTurnstileGuard,
     zValidator("json", z.object({ loginId: z.string().trim().min(1).max(200), password: z.string().min(1).max(200) })),
     async (c) => {
       const { loginId, password } = c.req.valid("json");
@@ -162,9 +162,11 @@ export const authRoutes = new Hono<AppEnv>()
       const ok = await verifyPassword(password, user?.password_hash ?? null);
       if (!user || !ok || user.status !== "ACTIVE") {
         await recordFailure(db, limited);
+        await recordLoginFailure(c, loginId);
         throw unauthorized("IDまたはパスワードが違います", "INVALID_CREDENTIALS");
       }
       await clearFailures(db, limited);
+      await clearLoginFailures(c, loginId);
       const session = await buildSessionStmts(db, user, deviceLabelFrom(c));
       await db.batch([
         ...session.stmts,

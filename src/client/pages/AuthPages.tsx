@@ -58,9 +58,9 @@ export function PortalLoginPage({ portal }: { portal: Portal }) {
   const [token, setToken] = useState("");
   const [scanning, setScanning] = useState(false);
   const { pending, error, run: run0 } = useAction();
-  const ts = useTurnstile();
-  // 確認(Turnstile)は1回使い切りなので、成否にかかわらず作り直す
-  const run = useCallback((fn: () => Promise<void>) => run0(fn).finally(() => ts.reset()), [run0, ts.reset]);
+  const ts = useTurnstile({ onDemand: true });
+  // 確認(Turnstile)は1回使い切りなので、成否にかかわらず作り直す。失敗したら(失敗時のみの設定でも)次から確認を出し、裏で先に済ませておく
+  const run = useCallback((fn: () => Promise<void>) => run0(fn).finally(() => { ts.reset(); ts.demand(); }), [run0, ts.reset, ts.demand]);
   const [wrongRole, setWrongRole] = useState<string | null>(null);
   const [needsSetup, setNeedsSetup] = useState(false);
   const navigate = useNavigate();
@@ -89,9 +89,9 @@ export function PortalLoginPage({ portal }: { portal: Portal }) {
   const qrLogin = useCallback(
     (value: string) => {
       setWrongRole(null);
-      void run(async () => accept(await api<MeResponse>("/auth/qr-login", { body: { token: value.trim() }, headers: ts.headers() })));
+      ts.whenReady((headers) => void run(async () => accept(await api<MeResponse>("/auth/qr-login", { body: { token: value.trim() }, headers }))), { force: true });
     },
-    [run, accept, ts.headers],
+    [run, accept, ts.whenReady],
   );
   const onScan = useCallback(
     (value: string) => {
@@ -137,7 +137,7 @@ export function PortalLoginPage({ portal }: { portal: Portal }) {
         <div className="flex flex-col gap-3 border-t border-border pt-4">
           <p className="text-sm font-semibold">QRでログイン</p>
           {scanning && <QrScanner onScan={onScan} accept={expectQr(["RECEPTION", "CARD_OR_CLERK"], "スタッフのログインQR")} onClose={() => setScanning(false)} />}
-          <Button variant="outline" size="lg" onClick={() => setScanning(true)} disabled={pending || !ts.ready || !scannerSupported()}>
+          <Button variant="outline" size="lg" onClick={() => setScanning(true)} disabled={pending || ts.waiting || !scannerSupported()}>
             <ScanLine /> QRを読み取る
           </Button>
           <form
@@ -148,7 +148,7 @@ export function PortalLoginPage({ portal }: { portal: Portal }) {
             className="flex gap-2"
           >
             <Input value={token} onChange={(e) => setToken(e.target.value)} autoCapitalize="none" autoCorrect="off" placeholder="QRの文字列(FES1:…)" aria-label="QRの文字列" />
-            <Button type="submit" variant="outline" disabled={pending || !ts.ready || !token.trim()}>
+            <Button type="submit" variant="outline" disabled={pending || ts.waiting || !token.trim()}>
               ログイン
             </Button>
           </form>

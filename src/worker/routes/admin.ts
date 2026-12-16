@@ -658,6 +658,7 @@ export const adminRoutes = new Hono<AppEnv>()
       z.object({
         enabled: z.boolean(),
         siteKey: z.string().trim().refine((v) => v === "" || SITE_KEY_RE.test(v), "サイトキーの形式が正しくありません").nullable(),
+        loginMode: z.enum(["always", "onFailure"]).optional(),
         // 省略 = 変更しない / 値 = 保存
         secretKey: z.string().trim().max(200).regex(/^[0-9A-Za-z_-]*$/, "シークレットキーの形式が正しくありません").optional(),
       }),
@@ -670,8 +671,8 @@ export const adminRoutes = new Hono<AppEnv>()
       const willHaveSecret = b.secretKey ? true : hadSecret;
       if (b.enabled && (!siteKey || !willHaveSecret)) throw badRequest("オンにするには、サイトキーとシークレットキーの両方が必要です");
       const stmts = [
-        setSettingStmt(c.env.DB, SETTING_KEYS.turnstile, { enabled: b.enabled, siteKey }, auth.userId),
-        auditStmt(c.env.DB, { actor: auth, action: "settings.turnstile", targetType: "settings", targetId: SETTING_KEYS.turnstile, after: { enabled: b.enabled, siteKey, secretKey: b.secretKey ? "set" : "unchanged" } }),
+        setSettingStmt(c.env.DB, SETTING_KEYS.turnstile, { enabled: b.enabled, siteKey, loginMode: b.loginMode ?? (await getTurnstileAdmin(c.env)).loginMode }, auth.userId),
+        auditStmt(c.env.DB, { actor: auth, action: "settings.turnstile", targetType: "settings", targetId: SETTING_KEYS.turnstile, after: { enabled: b.enabled, siteKey, loginMode: b.loginMode, secretKey: b.secretKey ? "set" : "unchanged" } }),
       ];
       if (b.secretKey) stmts.push(setSettingStmt(c.env.DB, SETTING_KEYS.turnstileSecret, await sealTurnstileSecret(c.env, b.secretKey), auth.userId));
       await c.env.DB.batch(stmts);

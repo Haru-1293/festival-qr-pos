@@ -35,15 +35,20 @@ function loadScript(): Promise<void> {
  * Cloudflare Turnstile(botの排除)。管理者がオンにしているときだけ表示される。
  * token は成功すると親に渡される。失敗・期限切れ・やり直し(resetKey が変わる)で null に戻る。
  */
-export function useTurnstile() {
+export function useTurnstile(opts: { onDemand?: boolean } = {}) {
   const { settings } = useAuth();
-  const enabled = settings.turnstile.enabled && !!settings.turnstile.siteKey;
+  const serverOn = settings.turnstile.enabled && !!settings.turnstile.siteKey;
+  // パスワードのログインは、管理者が「失敗が続いたときだけ」にしていると、失敗するまで確認を出さない
+  const [demanded, setDemanded] = useState(false);
+  const enabled = serverOn && (!opts.onDemand || settings.turnstile.loginMode === "always" || demanded);
   const [token, setToken] = useState<string | null>(null);
   const [resetKey, setResetKey] = useState(0);
   const reset = useCallback(() => {
     setToken(null);
     setResetKey((k) => k + 1);
   }, []);
+  /** 確認を出す(失敗したときなど。出したらすぐ裏で確認が始まるので、次の操作では待たない) */
+  const demand = useCallback(() => setDemanded(true), []);
   /** API に付けるヘッダー(オフのときは空) */
   const headers = useCallback((): Record<string, string> => (enabled && token ? { "x-turnstile-token": token } : {}), [enabled, token]);
   // 確認が終わる前に押されたら、終わりしだい自動で実行する(パスワードマネージャーの自動入力で、すぐ送信されても待たせない)
@@ -57,17 +62,19 @@ export function useTurnstile() {
       fn({ "x-turnstile-token": token });
     }
   }, [token]);
-  /** 確認済みならすぐ、まだなら済みしだい fn を実行する */
+  /** 確認済みならすぐ、まだなら済みしだい fn を実行する。force: 失敗時のみの設定でも確認が必要な操作(QRログイン) */
   const whenReady = useCallback(
-    (fn: (h: Record<string, string>) => void) => {
-      if (!enabled) return fn({});
+    (fn: (h: Record<string, string>) => void, o: { force?: boolean } = {}) => {
+      if (!serverOn) return fn({});
+      if (!enabled && !o.force) return fn({});
       if (token) return fn({ "x-turnstile-token": token });
+      if (!enabled) setDemanded(true);
       queued.current = fn;
       setWaiting(true);
     },
-    [enabled, token],
+    [serverOn, enabled, token],
   );
-  return { enabled, token, setToken, resetKey, reset, headers, whenReady, waiting, ready: !enabled || !!token };
+  return { enabled, token, setToken, resetKey, reset, headers, whenReady, waiting, demand, ready: !enabled || !!token };
 }
 
 export function TurnstileWidget({ ts }: { ts: ReturnType<typeof useTurnstile> }) {
