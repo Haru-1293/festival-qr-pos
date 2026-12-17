@@ -4,7 +4,7 @@ import type { Role } from "@shared/roles";
 import type { AuthContext } from "../env";
 import { auditStmt } from "./audit";
 import { randomToken, sha256Hex } from "./crypto";
-import { conflict } from "./errors";
+import { badRequest, conflict, notFound } from "./errors";
 import { newId } from "./ids";
 import { DEFAULT_EXPIRY_POLICY, getExpiryPolicy, resolveExpiry } from "./expiry";
 import { capByGlobal } from "./globalExpiry";
@@ -279,4 +279,31 @@ export async function collectLoginQrs(
   }
   for (let i = 0; i < stmts.length; i += 90) await db.batch(stmts.slice(i, i + 90));
   return { items, issued, skipped };
+}
+
+/**
+ * 店員・店舗責任者を「お客様としても使う」にする/やめる。オンならウォレットを作る(なければ)。
+ * オフにできるのは、ウォレットの残高が0のとき。属性(profile)を付けるときは、後から付ける人にも同じ扱い。
+ * 戻り値: 変わったか(すでにその状態なら false)
+ */
+export async function setCustomerMode(
+  db: D1Database,
+  actor: AuthContext,
+  id: string,
+  enabled: boolean,
+  profile?: { choiceId: string | null; locked: boolean },
+): Promise<boolean> {
+  const u = await db.prepare("SELECT role, customer_mode, status FROM users WHERE id = ? AND status <> 'DELETED'").bind(id).first<{ role: string; customer_mode: number; status: string }>();
+  if (!u || (u.role !== "CLERK" && u.role !== "SHOP_MANAGER")) throw notFound("店員・店舗責任者が見つかりません");
+  const w = await db.prepare("SELECT id, balance FROM wallets WHERE owner_user_id = ?").bind(id).first<{ id: string; balance: number }>();
+  if (!enabled && w && w.balance > 0) throw badRequest("ウォレットに残高があるため、お客様としての利用はやめられません。残高をなくしてからにしてください", "WALLET_NOT_EMPTY");
+  const already = (u.customer_mode === 1) === enabled;
+  const now = Date.now();
+  await db.batch([
+    db.prepare("UPDATE users SET customer_mode = ? WHERE id = ?").bind(enabled ? 1 : 0, id),
+    ...(enabled && !w ? [await newWalletStmt(db, id, now)] : []),
+    ...(enabled && profile?.choiceId ? [db.prepare("UPDATE users SET profile_choice_id = ?, profile_set_at = ?, profile_locked = ? WHERE id = ?").bind(profile.choiceId, now, profile.locked ? 1 : 0, id)] : []),
+    ...(already && !profile?.choiceId ? [] : [auditStmt(db, { actor, action: enabled ? "user.customer_mode_on" : "user.customer_mode_off", targetType: "user", targetId: id, ...(profile?.choiceId ? { after: { choiceId: profile.choiceId, locked: profile.locked } } : {}) })]),
+  ]);
+  return !already;
 }

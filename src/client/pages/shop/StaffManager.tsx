@@ -1,5 +1,5 @@
 import type { Role } from "@shared/roles";
-import { KeyRound, Pencil, QrCode, UserPlus } from "lucide-react";
+import { KeyRound, Pencil, QrCode, ShoppingBag, UserPlus } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { ReceptionQrIssued, UserDto } from "@shared/api";
 import { ROLE_LABELS } from "@shared/roles";
@@ -203,6 +203,7 @@ export function StaffManager({ shopId }: { shopId: string }) {
                 </div>
                 <div className="flex shrink-0 gap-1.5">
                   <Badge variant="muted">{ROLE_LABELS[u.role]}</Badge>
+                  {u.customerMode && <Badge variant="muted">お客様兼用</Badge>}
                   {u.status !== "ACTIVE" && <Badge variant="warning">停止中</Badge>}
                 </div>
               </div>
@@ -239,6 +240,21 @@ export function StaffManager({ shopId }: { shopId: string }) {
                       QR失効
                     </Button>
                   )}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={row.pending}
+                    onClick={async () => {
+                      const to = !u.customerMode;
+                      if (!(await confirm(to ? `${u.nickname}さんを、お客様(ウォレット・マイページ)としても使えるようにします。` : `${u.nickname}さんのお客様としての利用をやめます(残高があるときはできません)。`))) return;
+                      void row.run(async () => {
+                        await api(`/shops/${shopId}/staff/${u.id}/customer-mode`, { method: "PATCH", body: { enabled: to } });
+                        await load();
+                      });
+                    }}
+                  >
+                    <ShoppingBag className="!size-4" /> {u.customerMode ? "お客様兼用をやめる" : "お客様としても使う"}
+                  </Button>
                   <Button size="sm" variant="outline" onClick={() => toggle(u)} disabled={row.pending}>
                     {u.status === "ACTIVE" ? "利用停止" : "再開"}
                   </Button>

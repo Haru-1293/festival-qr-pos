@@ -9,7 +9,7 @@ import type { ReceptionQrIssued, ShopNameHistoryItem, ShopOptions } from "@share
 import { renameStmts } from "../lib/shopname";
 import { hashPassword } from "../lib/crypto";
 import { badRequest, conflict, notFound } from "../lib/errors";
-import { readLoginQr, buildLoginQrIssue, collectLoginQrs, createStaffUser, getUserBasic, isUniqueViolation, listUsers } from "../lib/users";
+import { setCustomerMode, readLoginQr, buildLoginQrIssue, collectLoginQrs, createStaffUser, getUserBasic, isUniqueViolation, listUsers } from "../lib/users";
 import { nicknameSchema, passwordSchema, staffLoginIdSchema } from "../lib/validation";
 import { BULK_EXECUTE_MAX, BULK_VALIDATE_MAX, TEMPLATE_MAX_CHARS, bulkRowSchema, createBulkUser, loadShops, resolveTemplate, saveTemplate, validateBulk } from "../lib/bulkUsers";
 import { assertShopAccess, requireAuth, requireRole } from "../middleware/auth";
@@ -219,6 +219,16 @@ export const shopRoutes = new Hono<AppEnv>()
       return c.json({ ok: true });
     },
   )
+  // 店員をお客様としても使う設定にする/やめる(あとから変更できる)。対象は自店舗のスタッフだけ
+  .patch("/:shopId/staff/:userId/customer-mode", staffParam, zValidator("json", z.object({ enabled: z.boolean() })), async (c) => {
+    const auth = requireAuth(c);
+    const { shopId, userId } = c.req.valid("param");
+    assertShopAccess(auth, shopId);
+    const target = await getUserBasic(c.env.DB, userId);
+    if (!target || (target.role !== "CLERK" && target.role !== "SHOP_MANAGER") || target.shop_id !== shopId) throw notFound("スタッフが見つかりません");
+    await setCustomerMode(c.env.DB, auth, userId, c.req.valid("json").enabled);
+    return c.json({ ok: true });
+  })
   // 店員の利用停止/再開(退店・シフト外し)。対象は自店舗の店員だけ
   .patch(
     "/:shopId/staff/:userId/status",

@@ -166,6 +166,39 @@ req $PJ POST /api/admin/wallets/bulk-charge '{"batchId":"batch-test-0005","label
 req $CJ GET /api/auth/me
 expect "兼用の店員の残高が見える" 0 "$(jget "['wallet']['balance']")"
 
+echo "== 既存のスタッフをあとから兼用にする =="
+req $ADMIN POST /api/shops/$SA/staff '{"loginId":"late-1","password":"clerkpass1","nickname":"後から1"}'; check "後から1" 201; L1=$(jget "['id']")
+req $ADMIN POST /api/shops/$SA/staff '{"loginId":"late-2","password":"clerkpass1","nickname":"後から2"}'; check "後から2" 201
+req $ADMIN POST /api/shops/$SA/staff '{"loginId":"late-3","password":"clerkpass1","nickname":"後から3"}'; check "後から3" 201; L3=$(jget "['id']")
+req $ADMIN POST /api/admin/users/customer-mode/bulk '{"roles":["CLERK"]}'; check "絞り込み無しは400" 400
+req $ADMIN POST /api/admin/users/customer-mode/bulk "{\"loginIds\":[\"late-1\",\"late-2\",\"nobody\",\"clerk-both\"],\"dryRun\":true}"; check "ログインIDで確認" 200
+expect "対象は2人(兼用済み・不明を除く)" 2 "$(jget "['remaining']")"
+expect "確認では変わらない" 0 "$(sqlv "SELECT COUNT(*) FROM users WHERE login_id IN ('late-1','late-2') AND customer_mode=1")"
+req $ADMIN POST /api/admin/users/customer-mode/bulk "{\"loginIds\":[\"late-1\",\"late-2\"],\"profileChoiceId\":\"$STU\",\"profileLocked\":true}"; check "ログインIDで兼用にする(属性+固定)" 200
+expect "2人が変わった" 2 "$(jget "['changed']")"
+expect "ウォレットができた" 2 "$(sqlv "SELECT COUNT(*) FROM wallets w JOIN users u ON u.id=w.owner_user_id WHERE u.login_id IN ('late-1','late-2')")"
+expect "属性+固定が付いた" 2 "$(sqlv "SELECT COUNT(*) FROM users WHERE login_id IN ('late-1','late-2') AND profile_choice_id='$STU' AND profile_locked=1")"
+req $ADMIN POST /api/admin/users/customer-mode/bulk "{\"loginIds\":[\"late-1\",\"late-2\"]}"; check "もう一度やっても" 200
+expect "変わらない" 0 "$(jget "['changed']")"
+LJ=$TMP/late1.jar
+req $LJ POST /api/auth/login '{"loginId":"late-1","password":"clerkpass1"}'; check "後から兼用にした人がログイン" 200
+expect "お客様としても使える" "True" "$(jget "['user']['customerMode']")"
+req $ADMIN POST /api/admin/users/customer-mode/bulk "{\"shopId\":\"$SA\",\"roles\":[\"CLERK\"],\"dryRun\":true}"; check "店舗で確認" 200
+expect "対象は店舗の未兼用の店員" "$(sqlv "SELECT COUNT(*) FROM users WHERE shop_id='$SA' AND role='CLERK' AND customer_mode=0 AND status<>'DELETED'")" "$(jget "['remaining']")"
+req $ADMIN POST /api/admin/users/customer-mode/bulk "{\"shopId\":\"$SA\",\"roles\":[\"CLERK\"]}"; check "店舗の全員を兼用に" 200
+expect "未兼用の店員がいなくなった" 0 "$(sqlv "SELECT COUNT(*) FROM users WHERE shop_id='$SA' AND role='CLERK' AND customer_mode=0 AND status<>'DELETED'")"
+expect "店舗責任者は対象外のまま" 0 "$(sqlv "SELECT COUNT(*) FROM users WHERE shop_id='$SA' AND role='SHOP_MANAGER' AND customer_mode=1")"
+req $ADMIN PATCH /api/admin/users/$L3/customer-mode '{"enabled":false}'; check "個別にやめる" 200
+req $MGR POST /api/auth/login '{"loginId":"mgr-a","password":"mgrpass123"}'
+req $ADMIN POST /api/admin/users/shop-manager "{\"shopId\":\"$SA\",\"loginId\":\"mgr-late\",\"password\":\"mgrpass123\",\"nickname\":\"後の責任者\"}"; ML=$(jget "['id']")
+MJ=$TMP/mgr-late.jar; MG=$TMP/mgr2.jar
+req $MG POST /api/auth/login '{"loginId":"mgr-late","password":"mgrpass123"}'; check "店舗責任者ログイン" 200
+req $MG PATCH /api/shops/$SA/staff/$L3/customer-mode '{"enabled":true}'; check "店舗責任者が自店舗の店員を兼用に" 200
+expect "兼用になった" 1 "$(sqlv "SELECT customer_mode FROM users WHERE id='$L3'")"
+req $MG PATCH /api/shops/$SA/staff/$L3/customer-mode '{"enabled":false}'; check "店舗責任者が兼用をやめる" 200
+req $MG PATCH /api/shops/$SA/staff/$S1/customer-mode '{"enabled":true}'; check "お客様は対象外(404)" 404
+req $MG POST /api/admin/users/customer-mode/bulk '{"shopId":"'$SA'"}'; check "一括の操作は全体管理者だけ" 403
+
 echo
 echo "pass=$pass fail=$fail"
 [ $fail -eq 0 ]

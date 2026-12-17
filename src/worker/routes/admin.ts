@@ -20,7 +20,7 @@ import { newId } from "../lib/ids";
 import { listPlaces } from "../lib/places";
 import { historyStmt } from "../lib/shopname";
 import { DEFAULT_IMAGE_CACHE_SECONDS, MAX_IMAGE_CACHE_SECONDS, MAX_LOGIN_LIMIT_ATTEMPTS, MAX_LOGIN_LIMIT_WINDOW, MAX_RESET_TTL_MINUTES, SETTING_KEYS, getShopImageSize, getCartOrderEnabled, getTheme, getResetTtlMinutes, getLoginLimit, getAnalytics, getCurrency, getImageCacheSeconds, getOperations, resetImageCacheMemo, DEFAULT_ALLERGEN_IMAGE_CACHE_SECONDS, getAllergenImageCacheSeconds, resetAllergenImageCacheMemo, setSettingStmt } from "../lib/settings";
-import { newWalletStmt, collectLoginQrs, readLoginQr, buildReceptionQrIssue, createStaffUser, getUserBasic, isUniqueViolation, listUsers } from "../lib/users";
+import { setCustomerMode, collectLoginQrs, readLoginQr, buildReceptionQrIssue, createStaffUser, getUserBasic, isUniqueViolation, listUsers } from "../lib/users";
 import { nicknameSchema, passwordSchema, staffLoginIdSchema } from "../lib/validation";
 import { BULK_CHARGE_EXECUTE_MAX, BULK_CHARGE_VALIDATE_MAX, bulkChargeRowSchema, executeBulkCharge, validateBulkCharge } from "../lib/bulkCharge";
 import { BULK_EXECUTE_MAX, BULK_KINDS, BULK_VALIDATE_MAX, TEMPLATE_MAX_CHARS, bulkRowSchema, createBulkUser, loadShops, resolveTemplate, saveTemplate, validateBulk } from "../lib/bulkUsers";
@@ -47,6 +47,7 @@ async function listGroups(db: D1Database): Promise<ShopGroupDto[]> {
   return results.map((r) => ({ id: r.id, name: r.name, sortOrder: r.sort_order, shopCount: r.n }));
 }
 const placeNameSchema = z.string().trim().min(1, "場所の名前を入力してください").max(30, "30文字以内にしてください");
+const BULK_MODE_CHUNK = 50;
 const idParam = zValidator("param", z.object({ id: idSchema }));
 
 interface ShopRow {
@@ -476,17 +477,61 @@ export const adminRoutes = new Hono<AppEnv>()
     const { id } = c.req.valid("param");
     const { enabled } = c.req.valid("json");
     const db = c.env.DB;
-    const target = await getUserBasic(db, id);
-    if (!target || (target.role !== "CLERK" && target.role !== "SHOP_MANAGER")) throw notFound("店員・店舗責任者が見つかりません");
-    const w = await db.prepare("SELECT id, balance FROM wallets WHERE owner_user_id = ?").bind(id).first<{ id: string; balance: number }>();
-    if (!enabled && w && w.balance > 0) throw badRequest("ウォレットに残高があるため、お客様としての利用はやめられません。残高をなくしてからにしてください", "WALLET_NOT_EMPTY");
-    await db.batch([
-      db.prepare("UPDATE users SET customer_mode = ? WHERE id = ?").bind(enabled ? 1 : 0, id),
-      ...(enabled && !w ? [await newWalletStmt(db, id, Date.now())] : []),
-      auditStmt(db, { actor: auth, action: enabled ? "user.customer_mode_on" : "user.customer_mode_off", targetType: "user", targetId: id }),
-    ]);
+    await setCustomerMode(db, auth, id, enabled);
     return c.json({ ok: true });
   })
+  // 既存の店員・店舗責任者を、まとめて「お客様としても使う」にする(属性・固定も同時に付けられる)。
+  // 対象は「店舗」か「ログインIDの一覧」で絞る(まだ兼用でない人だけ)。1回の呼び出しで最大 BULK_MODE_CHUNK 人を処理し、残りの人数を返す(画面が残りがなくなるまで繰り返す)
+  .post(
+    "/users/customer-mode/bulk",
+    zValidator(
+      "json",
+      z.object({
+        shopId: idSchema.optional(),
+        loginIds: z.array(z.string().trim().min(1).max(200)).max(80, "ログインIDの一覧は80件ずつにしてください").optional(),
+        roles: z.array(z.enum(["CLERK", "SHOP_MANAGER"])).min(1).default(["CLERK"]),
+        profileChoiceId: z.string().max(40).nullish(),
+        profileLocked: z.boolean().default(false),
+        dryRun: z.boolean().default(false),
+      }),
+    ),
+    async (c) => {
+      const auth = requireAuth(c);
+      const b = c.req.valid("json");
+      const db = c.env.DB;
+      if (!b.shopId && !(b.loginIds && b.loginIds.length)) throw badRequest("店舗かログインIDの一覧のどちらかで、対象を絞ってください");
+      const where = [`u.role IN (${b.roles.map(() => "?").join(",")})`, "u.status <> 'DELETED'", "u.customer_mode = 0"];
+      const args: unknown[] = [...b.roles];
+      if (b.shopId) {
+        where.push("u.shop_id = ?");
+        args.push(b.shopId);
+      }
+      if (b.loginIds?.length) {
+        where.push(`u.login_id IN (${b.loginIds.map(() => "?").join(",")})`);
+        args.push(...b.loginIds);
+      }
+      let targets = (
+        await db.prepare(`SELECT u.id, u.nickname FROM users u WHERE ${where.join(" AND ")} ORDER BY u.created_at, u.id LIMIT ${BULK_MODE_CHUNK + 1}`).bind(...args).all<{ id: string; nickname: string }>()
+      ).results;
+      const more = targets.length > BULK_MODE_CHUNK;
+      targets = targets.slice(0, BULK_MODE_CHUNK);
+      let choiceId: string | null = null;
+      if (b.profileChoiceId) choiceId = (await resolveProfileInput(db, { choiceId: b.profileChoiceId }, { viaBulk: true })).choiceId;
+      if (b.dryRun) {
+        const n = (await db.prepare(`SELECT COUNT(*) AS n FROM users u WHERE ${where.join(" AND ")}`).bind(...args).first<{ n: number }>())?.n ?? 0;
+        return c.json({ changed: 0, remaining: n, sample: targets.slice(0, 8).map((t) => t.nickname), more });
+      }
+      let changed = 0;
+      for (const t of targets) {
+        try {
+          if (await setCustomerMode(db, auth, t.id, true, choiceId ? { choiceId, locked: b.profileLocked } : undefined)) changed++;
+        } catch {
+          /* 1人の失敗で止めない */
+        }
+      }
+      return c.json({ changed, remaining: more ? targets.length : 0, more });
+    },
+  )
   // 属性(生徒など)・学校名・固定を、全体管理者が設定する。固定すると、本人はマイページで変えられない
   .put(
     "/users/:id/profile",

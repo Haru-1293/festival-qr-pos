@@ -14,6 +14,7 @@ import { useAction } from "@/lib/useAction";
 import { formatDateTime } from "@/lib/utils";
 import { useConfirm, useNotify, usePrompt } from "@/lib/confirm";
 import { LoginQrBulkPrint } from "@/components/LoginQrBulkPrint";
+import { BulkCustomerMode } from "./BulkCustomerMode";
 import { BulkCharge } from "./BulkCharge";
 import { UserAccountBadges, UserAccountButtons } from "./UserAccountTools";
 import { BulkUserImport } from "./BulkUserImport";
@@ -273,6 +274,8 @@ export function AdminUsers() {
       </div>
 
       <BulkUserImport scope={{ kind: "ADMIN", shops }} />
+
+      <BulkCustomerMode shops={shops} onDone={load} />
 
       <BulkCharge />
 
