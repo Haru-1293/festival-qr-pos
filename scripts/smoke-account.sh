@@ -199,6 +199,46 @@ req $MG PATCH /api/shops/$SA/staff/$L3/customer-mode '{"enabled":false}'; check 
 req $MG PATCH /api/shops/$SA/staff/$S1/customer-mode '{"enabled":true}'; check "お客様は対象外(404)" 404
 req $MG POST /api/admin/users/customer-mode/bulk '{"shopId":"'$SA'"}'; check "一括の操作は全体管理者だけ" 403
 
+echo "== 受付・店舗責任者・全体管理者も兼用 / 上位の人が設定 / 選択して一括 =="
+req $ADMIN GET /api/auth/me; AID=$(jget "['user']['id']")
+req $ADMIN PATCH /api/admin/users/$AID/customer-mode '{"enabled":true}'; check "全体管理者が自分を兼用に" 200
+expect "全体管理者のウォレットができた" 1 "$(sqlv "SELECT COUNT(*) FROM wallets WHERE owner_user_id='$AID'")"
+req $ADMIN GET /api/auth/me; expect "全体管理者の兼用が見える" "True" "$(jget "['user']['customerMode']")"
+req $ADMIN GET /api/wallet/history; check "全体管理者がウォレットを使える" 200
+req $ADMIN POST /api/admin/users/bulk-action "{\"ids\":[\"$AID\"],\"action\":\"delete\"}"; check "自分の削除は飛ばされる" 200
+expect "削除されない" 0 "$(jget "['done']")"; expect "飛ばされた理由つき" 1 "$(jget "['skipped'].__len__()")"
+req $ADMIN POST /api/admin/users/reception '{"nickname":"受付兼用","loginId":"recep-both","password":"recepass12"}'; check "受付を作る" 201; RID=$(jget "['userId']")
+[ -z "$RID" ] && RID=$(sqlv "SELECT id FROM users WHERE login_id='recep-both'")
+RJ=$TMP/recep-both.jar
+req $ADMIN PATCH /api/admin/users/$RID/customer-mode '{"enabled":true}'; check "全体管理者が受付を兼用に" 200
+req $RJ POST /api/auth/login '{"loginId":"recep-both","password":"recepass12"}'; check "受付ログイン" 200
+req $RJ GET /api/auth/me; expect "受付の兼用が見える" "True" "$(jget "['user']['customerMode']")"
+req $RJ GET /api/wallet/history; check "受付がウォレットを使える" 200
+req $RJ PATCH /api/admin/users/$RID/customer-mode '{"enabled":false}'; check "受付は自分で変えられない(403)" 403
+req $ADMIN POST /api/admin/users/shop-manager "{\"shopId\":\"$SA\",\"loginId\":\"mgr-b2\",\"password\":\"mgrpass123\",\"nickname\":\"責任者2\"}"; M2=$(jget "['id']")
+req $MG PATCH /api/shops/$SA/staff/$M2/customer-mode '{"enabled":true}'; check "店舗責任者は別の責任者を設定できない(403)" 403
+req $MG PATCH /api/shops/$SA/staff/$ML/customer-mode '{"enabled":true}'; check "自分自身も設定できない(403)" 403
+req $ADMIN PATCH /api/shops/$SA/staff/$M2/customer-mode '{"enabled":true}'; check "全体管理者は責任者を設定できる" 200
+req $ADMIN POST /api/admin/users/bulk-action "{\"ids\":[\"$M2\"],\"action\":\"customerOff\"}"; check "一括でやめる" 200; expect "責任者の兼用がオフ" 0 "$(sqlv "SELECT customer_mode FROM users WHERE id='$M2'")"
+for n in 1 2 3; do req $MG POST /api/shops/$SA/staff "{\"loginId\":\"sel-$n\",\"password\":\"clerkpass1\",\"nickname\":\"選択$n\"}"; check "店員 sel-$n" 201; eval "SEL$n=$(jget "['id']")"; done
+req $MG POST /api/shops/$SA/staff/bulk-action "{\"ids\":[\"$SEL1\",\"$SEL2\",\"$M2\"],\"action\":\"customerOn\"}"; check "店舗責任者が選択して一括兼用" 200
+expect "店員2人は兼用になった" 2 "$(sqlv "SELECT COUNT(*) FROM users WHERE id IN ('$SEL1','$SEL2') AND customer_mode=1")"
+expect "責任者は飛ばされた" 1 "$(jget "['skipped'].__len__()")"
+expect "責任者は兼用でない" 0 "$(sqlv "SELECT customer_mode FROM users WHERE id='$M2'")"
+req $MG POST /api/shops/$SA/staff/bulk-action "{\"ids\":[\"$S1\"],\"action\":\"delete\"}"; check "お客様は店舗側から消せない(飛ばされる)" 200; expect "飛ばされた" 1 "$(jget "['skipped'].__len__()")"
+expect "お客様は残る" 1 "$(sqlv "SELECT COUNT(*) FROM users WHERE id='$S1' AND status<>'DELETED'")"
+# 残高があると削除されない
+sql "UPDATE wallets SET balance=500 WHERE owner_user_id='$SEL1'" >/dev/null
+req $MG POST /api/shops/$SA/staff/bulk-action "{\"ids\":[\"$SEL1\",\"$SEL2\",\"$SEL3\"],\"action\":\"delete\"}"; check "店舗責任者が一括削除" 200
+expect "2人削除、残高ありは残る" 2 "$(jget "['done']")"; expect "残高ありは理由つきで飛ばされる" 1 "$(jget "['skipped'].__len__()")"
+expect "sel-1 は残る" "ACTIVE" "$(sqlv "SELECT status FROM users WHERE id='$SEL1'")"
+expect "sel-2 は削除済み" "DELETED" "$(sqlv "SELECT status FROM users WHERE id='$SEL2'")"
+req $TMP/none.jar POST /api/auth/login '{"loginId":"sel-2","password":"clerkpass1"}'; check "削除したアカウントはログインできない" 401
+req $ADMIN POST /api/admin/users/bulk-action "{\"ids\":[\"$S1\",\"$AID\"],\"action\":\"delete\"}"; check "全体管理者がお客様を削除" 200
+expect "お客様は削除、管理者は飛ばされる" 1 "$(jget "['done']")"
+expect "削除の監査ログ" 3 "$(sqlv "SELECT COUNT(*) FROM audit_logs WHERE action='user.delete'")"
+req $MG POST /api/admin/users/bulk-action "{\"ids\":[\"$SEL3\"],\"action\":\"delete\"}"; check "管理者用の一括はお店の人は使えない(403)" 403
+
 echo
 echo "pass=$pass fail=$fail"
 [ $fail -eq 0 ]

@@ -20,6 +20,7 @@ import { newId } from "../lib/ids";
 import { listPlaces } from "../lib/places";
 import { historyStmt } from "../lib/shopname";
 import { DEFAULT_IMAGE_CACHE_SECONDS, MAX_IMAGE_CACHE_SECONDS, MAX_LOGIN_LIMIT_ATTEMPTS, MAX_LOGIN_LIMIT_WINDOW, MAX_RESET_TTL_MINUTES, SETTING_KEYS, getShopImageSize, getCartOrderEnabled, getTheme, getResetTtlMinutes, getLoginLimit, getAnalytics, getCurrency, getImageCacheSeconds, getOperations, resetImageCacheMemo, DEFAULT_ALLERGEN_IMAGE_CACHE_SECONDS, getAllergenImageCacheSeconds, resetAllergenImageCacheMemo, setSettingStmt } from "../lib/settings";
+import { BULK_ACTION_MAX, bulkUserAction } from "../lib/userActions";
 import { setCustomerMode, collectLoginQrs, readLoginQr, buildReceptionQrIssue, createStaffUser, getUserBasic, isUniqueViolation, listUsers } from "../lib/users";
 import { nicknameSchema, passwordSchema, staffLoginIdSchema } from "../lib/validation";
 import { BULK_CHARGE_EXECUTE_MAX, BULK_CHARGE_VALIDATE_MAX, bulkChargeRowSchema, executeBulkCharge, validateBulkCharge } from "../lib/bulkCharge";
@@ -480,6 +481,15 @@ export const adminRoutes = new Hono<AppEnv>()
     await setCustomerMode(db, auth, id, enabled);
     return c.json({ ok: true });
   })
+  // 一覧で選んだアカウントへの一括操作(お客様兼用のオン/オフ・削除)。権限のないものは飛ばして、理由を返す
+  .post(
+    "/users/bulk-action",
+    zValidator("json", z.object({ ids: z.array(idSchema).min(1).max(BULK_ACTION_MAX, `一度に操作できるのは${BULK_ACTION_MAX}人までです`), action: z.enum(["customerOn", "customerOff", "delete"]) })),
+    async (c) => {
+      const b = c.req.valid("json");
+      return c.json(await bulkUserAction(c.env.DB, requireAuth(c), b.ids, b.action));
+    },
+  )
   // 既存の店員・店舗責任者を、まとめて「お客様としても使う」にする(属性・固定も同時に付けられる)。
   // 対象は「店舗」か「ログインIDの一覧」で絞る(まだ兼用でない人だけ)。1回の呼び出しで最大 BULK_MODE_CHUNK 人を処理し、残りの人数を返す(画面が残りがなくなるまで繰り返す)
   .post(
@@ -489,7 +499,7 @@ export const adminRoutes = new Hono<AppEnv>()
       z.object({
         shopId: idSchema.optional(),
         loginIds: z.array(z.string().trim().min(1).max(200)).max(80, "ログインIDの一覧は80件ずつにしてください").optional(),
-        roles: z.array(z.enum(["CLERK", "SHOP_MANAGER"])).min(1).default(["CLERK"]),
+        roles: z.array(z.enum(["CLERK", "SHOP_MANAGER", "RECEPTION"])).min(1).default(["CLERK"]),
         profileChoiceId: z.string().max(40).nullish(),
         profileLocked: z.boolean().default(false),
         dryRun: z.boolean().default(false),

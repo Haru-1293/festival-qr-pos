@@ -20,7 +20,7 @@ export function BulkCustomerMode({ shops, onDone }: { shops: ShopDto[]; onDone?:
   const confirm = useConfirm();
   const [shop, setShop] = useState(BY_LIST);
   const [ids, setIds] = useState("");
-  const [roles, setRoles] = useState<("CLERK" | "SHOP_MANAGER")[]>(["CLERK"]);
+  const [roles, setRoles] = useState<("CLERK" | "SHOP_MANAGER" | "RECEPTION")[]>(["CLERK"]);
   const [attrs, setAttrs] = useState<ProfileChoiceAdmin[]>([]);
   const [attr, setAttr] = useState(NONE);
   const [lock, setLock] = useState(false);
@@ -117,6 +117,7 @@ export function BulkCustomerMode({ shops, onDone }: { shops: ShopDto[]; onDone?:
             [
               ["CLERK", "店員"],
               ["SHOP_MANAGER", "店舗責任者"],
+              ["RECEPTION", "受付"],
             ] as const
           ).map(([r, t]) => (
             <label key={r} className="flex items-center gap-2">

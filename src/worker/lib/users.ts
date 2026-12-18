@@ -4,7 +4,8 @@ import type { Role } from "@shared/roles";
 import type { AuthContext } from "../env";
 import { auditStmt } from "./audit";
 import { randomToken, sha256Hex } from "./crypto";
-import { badRequest, conflict, notFound } from "./errors";
+import { badRequest, conflict, forbidden, notFound } from "./errors";
+import { CUSTOMER_MODE_ROLES, canManageUser } from "./userPermission";
 import { newId } from "./ids";
 import { DEFAULT_EXPIRY_POLICY, getExpiryPolicy, resolveExpiry } from "./expiry";
 import { capByGlobal } from "./globalExpiry";
@@ -282,7 +283,7 @@ export async function collectLoginQrs(
 }
 
 /**
- * 店員・店舗責任者を「お客様としても使う」にする/やめる。オンならウォレットを作る(なければ)。
+ * 店員・店舗責任者・受付・全体管理者を「お客様としても使う」にする/やめる。オンならウォレットを作る(なければ)。
  * オフにできるのは、ウォレットの残高が0のとき。属性(profile)を付けるときは、後から付ける人にも同じ扱い。
  * 戻り値: 変わったか(すでにその状態なら false)
  */
@@ -293,8 +294,10 @@ export async function setCustomerMode(
   enabled: boolean,
   profile?: { choiceId: string | null; locked: boolean },
 ): Promise<boolean> {
-  const u = await db.prepare("SELECT role, customer_mode, status FROM users WHERE id = ? AND status <> 'DELETED'").bind(id).first<{ role: string; customer_mode: number; status: string }>();
-  if (!u || (u.role !== "CLERK" && u.role !== "SHOP_MANAGER")) throw notFound("店員・店舗責任者が見つかりません");
+  const u = await db.prepare("SELECT id, role, shop_id, customer_mode, status FROM users WHERE id = ? AND status <> 'DELETED'").bind(id).first<{ id: string; role: Role; shop_id: string | null; customer_mode: number; status: string }>();
+  if (!u || !CUSTOMER_MODE_ROLES.includes(u.role)) throw notFound("対象のアカウントが見つかりません");
+  // 自分より上の権限の人だけが設定できる(全体管理者は自分で設定)
+  if (!canManageUser(actor, u, "customerMode")) throw forbidden("このアカウントのお客様兼用は、あなたの権限では設定できません。上の権限の人に依頼してください");
   const w = await db.prepare("SELECT id, balance FROM wallets WHERE owner_user_id = ?").bind(id).first<{ id: string; balance: number }>();
   if (!enabled && w && w.balance > 0) throw badRequest("ウォレットに残高があるため、お客様としての利用はやめられません。残高をなくしてからにしてください", "WALLET_NOT_EMPTY");
   const already = (u.customer_mode === 1) === enabled;

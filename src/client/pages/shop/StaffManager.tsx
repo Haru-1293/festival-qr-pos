@@ -1,8 +1,9 @@
 import type { Role } from "@shared/roles";
-import { KeyRound, Pencil, QrCode, ShoppingBag, UserPlus } from "lucide-react";
+import { CheckSquare, KeyRound, Pencil, QrCode, ShoppingBag, UserPlus } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { ReceptionQrIssued, UserDto } from "@shared/api";
 import { ROLE_LABELS } from "@shared/roles";
+import { RowCheck, SelectionBar, useSelection } from "@/components/BulkSelect";
 import { LoginQrBulkPrint } from "@/components/LoginQrBulkPrint";
 import { BulkUserImport } from "@/pages/admin/BulkUserImport";
 import { LoginQrDialog } from "@/components/LoginQrDialog";
@@ -38,6 +39,10 @@ export function StaffManager({ shopId }: { shopId: string }) {
     shopName?: string | null;
   } | null>(null);
   const [alsoCustomer, setAlsoCustomer] = useState(false);
+  const isAdmin = me?.user.role === "ADMIN";
+  // 店舗責任者が扱えるのは店員だけ(責任者は全体管理者が設定する)。自分自身も対象外
+  const manageable = (u: UserDto) => u.id !== me?.user.id && (isAdmin || u.role === "CLERK");
+  const sel = useSelection(staff.filter(manageable).map((u) => u.id));
   const create = useAction();
   const row = useAction();
 
@@ -190,14 +195,28 @@ export function StaffManager({ shopId }: { shopId: string }) {
       <Card>
         <CardHeader>
           <CardTitle>スタッフ一覧</CardTitle>
+          {staff.some(manageable) && !sel.selecting && (
+            <div className="pt-1">
+              <Button size="sm" variant="outline" onClick={sel.start}>
+                <CheckSquare className="!size-4" /> 選択
+              </Button>
+            </div>
+          )}
         </CardHeader>
         <CardContent className="flex flex-col divide-y divide-border">
           <ErrorText message={row.error} />
+          {sel.selecting && (
+            <div className="pb-3">
+              <SelectionBar sel={sel} endpoint={`/shops/${shopId}/staff/bulk-action`} onDone={() => load().catch(() => undefined)} />
+              {!isAdmin && <p className="px-1 pt-1.5 text-xs text-muted-foreground">選べるのは店員です。店舗責任者の設定は全体管理者が行います。</p>}
+            </div>
+          )}
           {staff.length === 0 && <p className="py-2 text-sm text-muted-foreground">まだ登録がありません</p>}
           {staff.map((u) => (
             <div key={u.id} className="flex flex-col gap-2 py-3">
               <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
+                <RowCheck sel={sel} id={u.id} label={u.nickname} disabled={!manageable(u)} />
+                <div className="min-w-0 flex-1">
                   <p className="truncate font-semibold">{u.nickname}</p>
                   <p className="truncate text-xs text-muted-foreground">{u.loginId}</p>
                 </div>
@@ -240,7 +259,7 @@ export function StaffManager({ shopId }: { shopId: string }) {
                       QR失効
                     </Button>
                   )}
-                  <Button
+                  {manageable(u) && <Button
                     size="sm"
                     variant="outline"
                     disabled={row.pending}
@@ -254,7 +273,7 @@ export function StaffManager({ shopId }: { shopId: string }) {
                     }}
                   >
                     <ShoppingBag className="!size-4" /> {u.customerMode ? "お客様兼用をやめる" : "お客様としても使う"}
-                  </Button>
+                  </Button>}
                   <Button size="sm" variant="outline" onClick={() => toggle(u)} disabled={row.pending}>
                     {u.status === "ACTIVE" ? "利用停止" : "再開"}
                   </Button>

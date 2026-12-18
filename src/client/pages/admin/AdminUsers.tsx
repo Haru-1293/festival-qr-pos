@@ -1,7 +1,8 @@
-import { KeyRound, QrCode, Search, UserPlus } from "lucide-react";
+import { CheckSquare, KeyRound, QrCode, Search, UserPlus } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { ReceptionQrIssued, ShopDto, UserDto } from "@shared/api";
 import { ROLE_LABELS, type Role } from "@shared/roles";
+import { RowCheck, SelectionBar, useSelection } from "@/components/BulkSelect";
 import { LoginQrDialog } from "@/components/LoginQrDialog";
 import { ErrorText, Field } from "@/components/Shell";
 import { Switch } from "@/components/ui/switch";
@@ -76,6 +77,8 @@ export function AdminUsers() {
   useEffect(() => {
     api<{ shops: ShopDto[] }>("/admin/shops").then((s) => setShops(s.shops)).catch(() => undefined);
   }, []);
+
+  const sel = useSelection(users?.map((u) => u.id) ?? []);
 
   // --- 店舗責任者の登録 ---
   const [mShop, setMShop] = useState("");
@@ -307,15 +310,29 @@ export function AdminUsers() {
               <Search /> 検索
             </Button>
           </form>
+          {users && users.length > 0 && !sel.selecting && (
+            <div className="pt-1">
+              <Button size="sm" variant="outline" onClick={sel.start}>
+                <CheckSquare className="!size-4" /> 選択
+              </Button>
+            </div>
+          )}
         </CardHeader>
         <CardContent className="flex flex-col divide-y divide-border">
           <ErrorText message={row.error ?? searchError} />
+          {sel.selecting && (
+            <div className="pb-3">
+              <SelectionBar sel={sel} endpoint="/admin/users/bulk-action" onDone={load} />
+              <p className="px-1 pt-1.5 text-xs text-muted-foreground">自分以外の全体管理者は、兼用の設定も削除もできません。自分の兼用設定は、自分の行のボタンから変えます。</p>
+            </div>
+          )}
           {users === null && !searchError && <p className="py-2 text-sm text-muted-foreground">種類を選んで「検索」を押すと、ユーザーが表示されます(1回100件まで)</p>}
           {users?.length === 0 && <p className="py-2 text-sm text-muted-foreground">該当するユーザーはいません</p>}
           {users?.map((u) => (
             <div key={u.id} className="flex flex-col gap-2 py-3">
               <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
+                <RowCheck sel={sel} id={u.id} label={u.nickname} />
+                <div className="min-w-0 flex-1">
                   <p className="truncate font-semibold">
                     {u.nickname}
                     {u.shopName && <span className="ml-2 text-xs font-normal text-muted-foreground">{u.shopName}</span>}

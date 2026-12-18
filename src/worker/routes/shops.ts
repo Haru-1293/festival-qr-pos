@@ -9,6 +9,7 @@ import type { ReceptionQrIssued, ShopNameHistoryItem, ShopOptions } from "@share
 import { renameStmts } from "../lib/shopname";
 import { hashPassword } from "../lib/crypto";
 import { badRequest, conflict, notFound } from "../lib/errors";
+import { BULK_ACTION_MAX, bulkUserAction } from "../lib/userActions";
 import { setCustomerMode, readLoginQr, buildLoginQrIssue, collectLoginQrs, createStaffUser, getUserBasic, isUniqueViolation, listUsers } from "../lib/users";
 import { nicknameSchema, passwordSchema, staffLoginIdSchema } from "../lib/validation";
 import { BULK_EXECUTE_MAX, BULK_VALIDATE_MAX, TEMPLATE_MAX_CHARS, bulkRowSchema, createBulkUser, loadShops, resolveTemplate, saveTemplate, validateBulk } from "../lib/bulkUsers";
@@ -229,6 +230,19 @@ export const shopRoutes = new Hono<AppEnv>()
     await setCustomerMode(c.env.DB, auth, userId, c.req.valid("json").enabled);
     return c.json({ ok: true });
   })
+  // 選んだスタッフへの一括操作(お客様兼用のオン/オフ・削除)。店舗責任者が扱えるのは自店舗の店員だけ(責任者は全体管理者が扱う)
+  .post(
+    "/:shopId/staff/bulk-action",
+    zValidator("param", z.object({ shopId: z.string().length(26) })),
+    zValidator("json", z.object({ ids: z.array(z.string().length(26)).min(1).max(BULK_ACTION_MAX, `一度に操作できるのは${BULK_ACTION_MAX}人までです`), action: z.enum(["customerOn", "customerOff", "delete"]) })),
+    async (c) => {
+      const auth = requireAuth(c);
+      const { shopId } = c.req.valid("param");
+      assertShopAccess(auth, shopId);
+      const b = c.req.valid("json");
+      return c.json(await bulkUserAction(c.env.DB, auth, b.ids, b.action, { shopId }));
+    },
+  )
   // 店員の利用停止/再開(退店・シフト外し)。対象は自店舗の店員だけ
   .patch(
     "/:shopId/staff/:userId/status",

@@ -169,9 +169,9 @@ export function ConsoleLayout({ nav, brand }: { nav: NavItem[]; brand: string })
           {me && <span className="hidden max-w-[12rem] truncate text-xs opacity-90 sm:inline">{me.user.nickname}</span>}
           {inMyPage && <NotificationBell />}
           {me?.user.customerMode && (
-            <Link to={inMyPage ? ROLE_HOME[me.user.role] : "/my"} className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-bold hover:bg-white/15" aria-label={inMyPage ? "店員の画面へ切り替える" : "お客様の画面(マイページ)へ切り替える"}>
+            <Link to={inMyPage ? ROLE_HOME[me.user.role] : "/my"} className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-bold hover:bg-white/15" aria-label={inMyPage ? `${ROLE_LABELS[me.user.role]}の画面へ切り替える` : "お客様の画面(マイページ)へ切り替える"}>
               <ArrowLeftRight className="size-4" />
-              <span className="hidden sm:inline">{inMyPage ? "店員の画面へ" : "マイページへ"}</span>
+              <span className="hidden sm:inline">{inMyPage ? `${ROLE_LABELS[me.user.role]}の画面へ` : "マイページへ"}</span>
             </Link>
           )}
           <MyLoginQr>

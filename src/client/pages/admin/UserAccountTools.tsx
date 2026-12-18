@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import { useConfirm } from "@/lib/confirm";
 import { useAction } from "@/lib/useAction";
 
@@ -34,7 +35,9 @@ export function UserAccountButtons({ u, onChanged }: { u: UserDto; onChanged: ()
   const confirm = useConfirm();
   const act = useAction();
   const [open, setOpen] = useState(false);
-  const isStaff = u.role === "CLERK" || u.role === "SHOP_MANAGER";
+  const { me } = useAuth();
+  // 兼用にできるのは、店員・店舗責任者・受付(全体管理者が設定)と、全体管理者本人(自分の行だけ)
+  const isStaff = u.role === "CLERK" || u.role === "SHOP_MANAGER" || u.role === "RECEPTION" || (u.role === "ADMIN" && u.id === me?.user.id);
   const hasCustomer = u.role === "CUSTOMER" || u.customerMode;
   return (
     <>
