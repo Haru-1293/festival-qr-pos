@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import type { ExpiryPolicy, OperationSettings } from "@shared/api";
 import type { CurrencySettings } from "@shared/currency";
 import { formatMoney } from "@shared/currency";
@@ -13,11 +13,95 @@ import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction } from "@/lib/useAction";
 import { useConfirm } from "@/lib/confirm";
+import { RolesEditor } from "@/components/RolesDialog";
+import type { UserDto } from "@shared/api";
 import { ProfileSettingsCard, TurnstileCard } from "./AdminProfileCards";
 import { GlobalExpiryCards } from "./GlobalExpiryCards";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+
+/** 設定の索引。グループごとに項目へジャンプでき、どこにあるか探しやすくする */
+function SettingsIndex({ groups }: { groups: { id: string; title: string; hint: string; items: { id: string; label: string }[] }[] }) {
+  const go = (id: string) => (e: React.MouseEvent) => {
+    e.preventDefault();
+    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  return (
+    <Card id="settings-index" className="scroll-mt-20">
+      <CardHeader>
+        <CardTitle>設定の索引</CardTitle>
+        <CardDescription>見たい項目を押すと、その設定へ移動します。</CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-4 sm:grid-cols-2">
+        {groups.map((g) => (
+          <nav key={g.id} aria-label={g.title} className="min-w-0">
+            <a href={`#${g.id}`} onClick={go(g.id)} className="block text-sm font-bold hover:underline">
+              {g.title}
+            </a>
+            <p className="text-xs text-muted-foreground">{g.hint}</p>
+            <ul className="mt-1.5 flex flex-col gap-0.5">
+              {g.items.map((i) => (
+                <li key={i.id}>
+                  <a href={`#${i.id}`} onClick={go(i.id)} className="block rounded-md px-2 py-1 text-sm text-primary hover:bg-accent">
+                    {i.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        ))}
+        <nav className="min-w-0 sm:col-span-2">
+          <a href="#g-danger" onClick={go("g-danger")} className="text-sm font-bold text-destructive hover:underline">
+            危険な操作(全データの削除など)
+          </a>
+        </nav>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** 全体管理者が、自分自身の役割(追加の役割・お客様兼用・店舗)を変える。ほかの人の役割は、ユーザー画面から上位の人が設定する */
+function MyRolesCard() {
+  const { me, refresh } = useAuth();
+  if (!me || me.user.role !== "ADMIN") return null;
+  const roleShops: UserDto["roleShops"] = {};
+  for (const r of ["SHOP_MANAGER", "CLERK"] as const) {
+    const list = me.user.shops.filter((s) => s.roles.includes(r)).map((s) => ({ id: s.id, name: s.name }));
+    if (list.length) roleShops[r] = list;
+  }
+  const u: UserDto = {
+    id: me.user.id,
+    role: "ADMIN",
+    loginId: me.user.loginId,
+    nickname: me.user.nickname,
+    shopId: null,
+    shopName: null,
+    status: "ACTIVE",
+    createdAt: 0,
+    loginQrIssuedAt: null,
+    customerMode: me.user.customerMode === true,
+    extraRoles: me.user.roles.filter((r) => r !== "ADMIN"),
+    roleShops,
+    profileLabel: null,
+    profileChoiceId: null,
+    schoolName: null,
+    profileLocked: false,
+  };
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>自分の役割</CardTitle>
+        <CardDescription>
+          自分のアカウントに、店舗責任者・店員・受付・お客様の役割を足せます(店舗は複数選べます)。足すと、画面右上の「役割を切り替え」から、その役割の画面へ移れます。全体管理者の役割は、ほかの全体管理者には変更できません。
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <RolesEditor u={u} self onChanged={refresh} />
+      </CardContent>
+    </Card>
+  );
+}
 
 /** 緊急停止: お金が動く入口(レジの読み取り・確定、受付のチャージ・払戻し、顧客のQR発行)を止める */
 function EmergencyCard() {
@@ -647,20 +731,7 @@ export function AdminSettings() {
     });
   };
 
-  return (
-    <div className="flex flex-col gap-4">
-      <EmergencyCard />
-      <ImageCacheCard />
-      <AllergenImageCacheCard />
-      <AnalyticsCard />
-      <TurnstileCard />
-      <ProfileSettingsCard />
-      <LoginLimitCard />
-      <ResetTtlCard />
-      <ShopImageSizeCard />
-      <CartOrderCard />
-      <ThemeCard />
-      <GlobalExpiryCards part="expiry" />
+  const currencyCard = (
       <Card>
         <CardHeader>
           <CardTitle>通貨の表示</CardTitle>
@@ -707,7 +778,8 @@ export function AdminSettings() {
           </form>
         </CardContent>
       </Card>
-
+  );
+  const opsCard = (
       <Card>
         <CardHeader>
           <CardTitle>運用設定</CardTitle>
@@ -760,7 +832,8 @@ export function AdminSettings() {
           </form>
         </CardContent>
       </Card>
-
+  );
+  const expiryCard = (
       <Card>
         <CardHeader>
           <CardTitle>有効期限</CardTitle>
@@ -803,7 +876,8 @@ export function AdminSettings() {
           </form>
         </CardContent>
       </Card>
-
+  );
+  const festivalCard = (
       <Card>
         <CardHeader>
           <CardTitle>学園祭名</CardTitle>
@@ -821,6 +895,84 @@ export function AdminSettings() {
           {saved && <p className="mt-3 text-sm font-medium text-secondary-foreground">{saved}</p>}
         </CardContent>
       </Card>
+  );
+  const groups: { id: string; title: string; hint: string; items: { id: string; label: string; node: ReactNode }[] }[] = [
+    {
+      id: "g-basic",
+      title: "基本",
+      hint: "学園祭の名前・通貨・画面の色",
+      items: [
+        { id: "s-festival-name", label: "学園祭名", node: festivalCard },
+        { id: "s-currency", label: "通貨の表示", node: currencyCard },
+        { id: "s-theme", label: "画面の色", node: <ThemeCard /> },
+      ],
+    },
+    {
+      id: "g-ops",
+      title: "運用・お金",
+      hint: "緊急停止、締め・QRの有効時間、有効期限",
+      items: [
+        { id: "s-emergency", label: "緊急停止", node: <EmergencyCard /> },
+        { id: "s-operations", label: "運用設定(締め・QR・決済の有効時間)", node: opsCard },
+        { id: "s-expiry", label: "有効期限(ウォレットの期限)", node: expiryCard },
+        { id: "s-global-expiry", label: "全体の有効期限(一括変更)", node: <GlobalExpiryCards part="expiry" /> },
+      ],
+    },
+    {
+      id: "g-members",
+      title: "会員・ログイン",
+      hint: "属性、bot対策、ログインの制限、パスワード再設定",
+      items: [
+        { id: "s-profile", label: "お客様の属性(生徒・保護者など)", node: <ProfileSettingsCard /> },
+        { id: "s-turnstile", label: "bot対策(Turnstile)", node: <TurnstileCard /> },
+        { id: "s-login-limit", label: "顧客ログインの回数制限", node: <LoginLimitCard /> },
+        { id: "s-reset-ttl", label: "パスワード再設定URLの有効時間", node: <ResetTtlCard /> },
+      ],
+    },
+    {
+      id: "g-display",
+      title: "表示・キャッシュ",
+      hint: "店舗画像、カート入りQR、画像の読み込み",
+      items: [
+        { id: "s-shop-image", label: "店舗画像の表示サイズ", node: <ShopImageSizeCard /> },
+        { id: "s-cart", label: "カート入りQR", node: <CartOrderCard /> },
+        { id: "s-image-cache", label: "画像のキャッシュ", node: <ImageCacheCard /> },
+        { id: "s-allergen-cache", label: "アレルゲン画像のキャッシュ", node: <AllergenImageCacheCard /> },
+      ],
+    },
+    {
+      id: "g-analytics",
+      title: "アクセス解析",
+      hint: "GA4・タグ マネージャー",
+      items: [{ id: "s-analytics", label: "アクセス解析(GA4・タグ マネージャー)", node: <AnalyticsCard /> }],
+    },
+    {
+      id: "g-me",
+      title: "自分のアカウント",
+      hint: "自分の役割(複数の役割・お客様兼用)",
+      items: [{ id: "s-my-roles", label: "自分の役割", node: <MyRolesCard /> }],
+    },
+  ];
+
+  return (
+    <div className="flex flex-col gap-6">
+      <SettingsIndex groups={groups} />
+      {groups.map((g) => (
+        <section key={g.id} id={g.id} className="flex scroll-mt-20 flex-col gap-4">
+          <div className="flex items-baseline justify-between gap-2 border-b pb-1.5">
+            <h2 className="text-base font-bold">{g.title}</h2>
+            <a href="#settings-index" className="shrink-0 text-xs text-muted-foreground hover:underline">
+              ↑ 索引へ
+            </a>
+          </div>
+          {g.items.map((i) => (
+            <div key={i.id} id={i.id} className="scroll-mt-20">
+              {i.node}
+            </div>
+          ))}
+        </section>
+      ))}
+      <section id="g-danger" className="scroll-mt-20">
       <Accordion type="single" collapsible className="mt-2">
         <AccordionItem value="danger" className="border-destructive/60">
           <AccordionTrigger className="text-destructive">危険な操作</AccordionTrigger>
@@ -829,6 +981,7 @@ export function AdminSettings() {
           </AccordionContent>
         </AccordionItem>
       </Accordion>
+      </section>
     </div>
   );
 }

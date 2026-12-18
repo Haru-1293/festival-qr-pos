@@ -47,6 +47,10 @@ export interface AuthContext {
   nickname: string;
   loginId: string | null;
   shopId: string | null;
+  /** いま使っている役割で扱える店舗(全体管理者は空。全店舗を扱える) */
+  shopIds: string[];
+  /** 役割ごとの所属店舗(複数の役割を持つ人が、役割を切り替えたときの店舗) */
+  roleShops: Partial<Record<Role, string[]>>;
   /** 店員・店舗責任者のアカウントを、お客様(ウォレット・マイページ)としても使う */
   customerMode: boolean;
 }

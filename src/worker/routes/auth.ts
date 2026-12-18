@@ -3,7 +3,7 @@ import { turnstileGuard, loginTurnstileGuard, recordLoginFailure, clearLoginFail
 import { zv as zValidator } from "../lib/validate";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
-import type { MeResponse, WalletSummary } from "@shared/api";
+import type { MeResponse, SessionShop, WalletSummary } from "@shared/api";
 import type { Role } from "@shared/roles";
 import type { AppEnv, AuthContext } from "../env";
 import { auditStmt, auditStmtIfExists } from "../lib/audit";
@@ -15,7 +15,7 @@ import { assertNotLimited, clearFailures, loadLimitState, recordFailure } from "
 import { buildSessionStmts, clearSessionCookie, deviceLabelFrom, writeSessionCookie } from "../lib/session";
 import { capByGlobal } from "../lib/globalExpiry";
 import { currentLegalVersions } from "../lib/legal";
-import { parseExtraRoles } from "../lib/userPermission";
+import { parseExtraRoles, roleShopsOf } from "../lib/userPermission";
 import { buildLoginQrIssue, isLoginQrRole, isUniqueViolation, readLoginQr, roleOfLoginQr } from "../lib/users";
 import { vaultSecret } from "../lib/vault";
 import { isCustomerAccount, requireAuth } from "../middleware/auth";
@@ -35,13 +35,24 @@ interface MeRow {
   shop_name: string | null;
   customer_mode: number;
   extra_roles: string;
+  extra_shops: string;
+}
+
+/** 店員・店舗責任者として所属する店舗(役割ごと)。複数の店舗を持つ人は、画面で店舗を切り替える */
+async function loadMyShops(db: D1Database, row: MeRow): Promise<SessionShop[]> {
+  const rs = roleShopsOf(row);
+  const ids = [...new Set(Object.values(rs).flat())];
+  if (ids.length === 0) return [];
+  const { results } = await db.prepare(`SELECT id, display_name FROM shops WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all<{ id: string; display_name: string }>();
+  const names = new Map(results.map((s) => [s.id, s.display_name]));
+  return ids.map((id) => ({ id, name: names.get(id) ?? "", roles: (["SHOP_MANAGER", "CLERK"] as const).filter((r) => rs[r]?.includes(id)) }));
 }
 
 /** ログイン中ユーザーの表示用情報(顧客はウォレットも返す) */
 export async function loadMe(db: D1Database, auth: Pick<AuthContext, "userId">): Promise<MeResponse> {
   const row = await db
     .prepare(
-      `SELECT u.id, u.role, u.nickname, u.login_id, u.shop_id, u.customer_mode, u.extra_roles, s.display_name AS shop_name
+      `SELECT u.id, u.role, u.nickname, u.login_id, u.shop_id, u.customer_mode, u.extra_roles, u.extra_shops, s.display_name AS shop_name
          FROM users u LEFT JOIN shops s ON s.id = u.shop_id WHERE u.id = ?`,
     )
     .bind(auth.userId)
@@ -60,7 +71,8 @@ export async function loadMe(db: D1Database, auth: Pick<AuthContext, "userId">):
     user: {
       id: row.id,
       role: row.role,
-      roles: [row.role, ...parseExtraRoles(row.extra_roles)],
+      roles: [...new Set([row.role, ...parseExtraRoles(row.extra_roles)])],
+      shops: await loadMyShops(db, row),
       nickname: row.nickname,
       loginId: row.login_id,
       shopId: row.shop_id,

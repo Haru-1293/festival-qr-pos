@@ -6,6 +6,13 @@ export interface ApiErrorBody {
   error: { code: string; message: string; details?: unknown };
 }
 
+export interface SessionShop {
+  id: string;
+  name: string;
+  /** この店舗で持っている役割(店舗責任者・店員) */
+  roles: Role[];
+}
+
 export interface SessionUser {
   id: string;
   role: Role;
@@ -17,6 +24,8 @@ export interface SessionUser {
   customerMode?: boolean;
   /** 持っている役割すべて(本来の役割+追加の役割。お客様兼用は customerMode) */
   roles: Role[];
+  /** 店員・店舗責任者として所属する店舗(追加の役割の店舗を含む) */
+  shops: SessionShop[];
 }
 
 export interface WalletSummary {
@@ -67,6 +76,8 @@ export interface UserDto {
   customerMode: boolean;
   /** 追加の役割(本来の役割のほかに持っているもの。お客様兼用は customerMode) */
   extraRoles: Role[];
+  /** 店員・店舗責任者の役割ごとの所属店舗(本来の役割の店舗+追加の役割の店舗) */
+  roleShops: Partial<Record<Role, { id: string; name: string }[]>>;
   /** 属性(生徒など)。未設定は null */
   profileLabel: string | null;
   profileChoiceId: string | null;

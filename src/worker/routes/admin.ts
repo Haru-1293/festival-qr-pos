@@ -100,19 +100,22 @@ export const adminRoutes = new Hono<AppEnv>()
         name: z.string().trim().min(1).max(50),
         displayName: z.string().trim().min(1).max(50),
         sortOrder: z.number().int().min(0).max(10_000).default(0),
+        /** 店舗コード(呼び出しボード /board/コード、お客様向けURL /shop/コード のID)。省略すると自動で決まる */
+        code: shopCodeSchema.optional(),
       }),
     ),
     async (c) => {
       const auth = requireAuth(c);
-      const b = c.req.valid("json");
+      const { code: wanted, ...b } = c.req.valid("json");
       const id = newId();
-      const code = newShopCode();
+      const code = wanted ?? newShopCode();
+      if (wanted && (await c.env.DB.prepare("SELECT 1 AS x FROM shops WHERE code = ? OR id = ?").bind(wanted, wanted).first())) throw conflict("この店舗コードはすでに使われています");
       await c.env.DB.batch([
         c.env.DB.prepare(
           "INSERT INTO shops (id, code, name, display_name, status, sort_order, created_at) VALUES (?, ?, ?, ?, 'ACTIVE', ?, ?)",
         ).bind(id, code, b.name, b.displayName, b.sortOrder, Date.now()),
         c.env.DB.prepare("INSERT INTO shop_name_history (id, shop_id, display_name, valid_from, changed_by) VALUES (?, ?, ?, 0, NULL)").bind(newId(), id, b.displayName),
-        auditStmt(c.env.DB, { actor: auth, action: "shop.create", targetType: "shop", targetId: id, after: b }),
+        auditStmt(c.env.DB, { actor: auth, action: "shop.create", targetType: "shop", targetId: id, after: { ...b, code } }),
       ]);
       return c.json({ shop: { id, code, groupId: null, name: b.name, displayName: b.displayName, status: "ACTIVE", sortOrder: b.sortOrder } satisfies ShopDto }, 201);
     },
@@ -486,21 +489,21 @@ export const adminRoutes = new Hono<AppEnv>()
   .post(
     "/users/:id/roles",
     idParam,
-    zValidator("json", z.object({ role: z.enum(ROLES), enabled: z.boolean(), shopId: idSchema.optional() })),
+    zValidator("json", z.object({ role: z.enum(ROLES), enabled: z.boolean(), shopIds: z.array(idSchema).max(200).optional() })),
     async (c) => {
       const { id } = c.req.valid("param");
       const b = c.req.valid("json");
-      const changed = await setExtraRole(c.env.DB, requireAuth(c), id, b.role, b.enabled, { shopId: b.shopId });
+      const changed = await setExtraRole(c.env.DB, requireAuth(c), id, b.role, b.enabled, { shopIds: b.shopIds });
       return c.json({ ok: true, changed });
     },
   )
   // 一覧で選んだアカウントへの一括操作(お客様兼用のオン/オフ・削除)。権限のないものは飛ばして、理由を返す
   .post(
     "/users/bulk-action",
-    zValidator("json", z.object({ ids: z.array(idSchema).min(1).max(BULK_ACTION_MAX, `一度に操作できるのは${BULK_ACTION_MAX}人までです`), action: z.enum(["customerOn", "customerOff", "delete"]) })),
+    zValidator("json", z.object({ ids: z.array(idSchema).min(1).max(BULK_ACTION_MAX, `一度に操作できるのは${BULK_ACTION_MAX}人までです`), action: z.enum(["customerOn", "customerOff", "delete", "roleAdd", "roleRemove"]), role: z.enum(ROLES).optional(), shopIds: z.array(idSchema).max(200).optional() })),
     async (c) => {
       const b = c.req.valid("json");
-      return c.json(await bulkUserAction(c.env.DB, requireAuth(c), b.ids, b.action));
+      return c.json(await bulkUserAction(c.env.DB, requireAuth(c), b.ids, b.action, { role: b.role, shopIds: b.shopIds }));
     },
   )
   // 既存の店員・店舗責任者を、まとめて「お客様としても使う」にする(属性・固定も同時に付けられる)。

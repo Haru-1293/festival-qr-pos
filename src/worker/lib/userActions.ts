@@ -1,7 +1,9 @@
+import type { Role } from "@shared/roles";
 import type { AuthContext } from "../env";
 import { auditStmtIfExists } from "./audit";
 import { badRequest, forbidden, notFound } from "./errors";
-import { CUSTOMER_MODE_ROLES, canManageUser, type Target } from "./userPermission";
+import { CUSTOMER_MODE_ROLES, allShopsOf, canManageUser, type Target } from "./userPermission";
+import { setExtraRole } from "./userRoles";
 import { setCustomerMode } from "./users";
 
 /** アカウントの削除(退会と同じ扱い: 履歴・監査は残し、ログインとウォレットの利用を止める)。ウォレットの残高が0のときだけ */
@@ -27,7 +29,7 @@ export async function deleteUserAccount(db: D1Database, actor: AuthContext, t: T
   ]);
 }
 
-export type BulkAction = "customerOn" | "customerOff" | "delete";
+export type BulkAction = "customerOn" | "customerOff" | "delete" | "roleAdd" | "roleRemove";
 export const BULK_ACTION_MAX = 50;
 
 /** 選んだアカウントへの一括操作。権限のない人・できない人は飛ばして、理由を返す(1人の失敗で止めない) */
@@ -36,12 +38,12 @@ export async function bulkUserAction(
   actor: AuthContext,
   ids: string[],
   action: BulkAction,
-  opts: { shopId?: string } = {},
+  opts: { shopId?: string; role?: Role; shopIds?: string[] } = {},
 ): Promise<{ done: number; skipped: { id: string; nickname: string; reason: string }[] }> {
   const uniq = [...new Set(ids)];
   const rows = (
     await db
-      .prepare(`SELECT id, role, COALESCE(shop_id, extra_shop_id) AS shop_id, nickname, extra_roles, customer_mode FROM users WHERE id IN (${uniq.map(() => "?").join(",")}) AND status <> 'DELETED'`)
+      .prepare(`SELECT id, role, shop_id, nickname, extra_roles, extra_shops, customer_mode FROM users WHERE id IN (${uniq.map(() => "?").join(",")}) AND status <> 'DELETED'`)
       .bind(...uniq)
       .all<Target & { nickname: string }>()
   ).results;
@@ -55,10 +57,13 @@ export async function bulkUserAction(
       continue;
     }
     try {
-      if (opts.shopId && t.shop_id !== opts.shopId) throw notFound("この店舗のスタッフではありません");
+      if (opts.shopId && !allShopsOf(t).includes(opts.shopId)) throw notFound("この店舗のスタッフではありません");
       if (action === "delete") {
         await deleteUserAccount(db, actor, t);
         done++;
+      } else if (action === "roleAdd" || action === "roleRemove") {
+        if (!opts.role) throw badRequest("役割を選んでください");
+        if (await setExtraRole(db, actor, id, opts.role, action === "roleAdd", { shopIds: opts.shopIds })) done++;
       } else {
         if (!CUSTOMER_MODE_ROLES.includes(t.role)) throw badRequest("お客様のアカウントには設定できません");
         if (await setCustomerMode(db, actor, id, action === "customerOn")) done++;

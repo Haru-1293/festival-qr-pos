@@ -12,7 +12,6 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
-import { useAuth } from "@/lib/auth";
 import { useConfirm } from "@/lib/confirm";
 import { useAction } from "@/lib/useAction";
 
@@ -43,9 +42,8 @@ export function UserAccountButtons({ u, onChanged }: { u: UserDto; onChanged: ()
   const act = useAction();
   const [open, setOpen] = useState(false);
   const [rolesOpen, setRolesOpen] = useState(false);
-  const { me } = useAuth();
-  // 兼用にできるのは、店員・店舗責任者・受付(全体管理者が設定)と、全体管理者本人(自分の行だけ)
-  const isStaff = u.role === "CLERK" || u.role === "SHOP_MANAGER" || u.role === "RECEPTION" || (u.role === "ADMIN" && u.id === me?.user.id);
+  // 兼用にできるのは、店員・店舗責任者・受付(全体管理者が設定)。全体管理者本人の役割・兼用は「設定」タブで
+  const isStaff = u.role === "CLERK" || u.role === "SHOP_MANAGER" || u.role === "RECEPTION";
   const hasCustomer = u.role === "CUSTOMER" || u.customerMode;
   return (
     <>
@@ -71,12 +69,12 @@ export function UserAccountButtons({ u, onChanged }: { u: UserDto; onChanged: ()
           <UserRound className="!size-4" /> 属性
         </Button>
       )}
-      {u.role !== "CUSTOMER" && (
+      {u.role !== "CUSTOMER" && u.role !== "ADMIN" && (
         <Button size="sm" variant="outline" onClick={() => setRolesOpen(true)} disabled={act.pending}>
           <ShieldCheck className="!size-4" /> 役割
         </Button>
       )}
-      {rolesOpen && <RolesDialog u={u} viewer="ADMIN" onClose={() => setRolesOpen(false)} onChanged={onChanged} />}
+      {rolesOpen && <RolesDialog u={u} onClose={() => setRolesOpen(false)} onChanged={onChanged} />}
       {act.error && <span className="w-full text-xs text-destructive">{act.error}</span>}
       {open && <ProfileDialog u={u} onClose={() => setOpen(false)} onSaved={onChanged} />}
     </>

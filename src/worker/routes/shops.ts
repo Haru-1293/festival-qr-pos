@@ -11,6 +11,7 @@ import { hashPassword } from "../lib/crypto";
 import { badRequest, conflict, notFound } from "../lib/errors";
 import { BULK_ACTION_MAX, bulkUserAction } from "../lib/userActions";
 import { setExtraRole } from "../lib/userRoles";
+import { allShopsOf } from "../lib/userPermission";
 import { ROLES } from "@shared/roles";
 import { setCustomerMode, readLoginQr, buildLoginQrIssue, collectLoginQrs, createStaffUser, getUserBasic, isUniqueViolation, listUsers } from "../lib/users";
 import { nicknameSchema, passwordSchema, staffLoginIdSchema } from "../lib/validation";
@@ -228,7 +229,7 @@ export const shopRoutes = new Hono<AppEnv>()
     const { shopId, userId } = c.req.valid("param");
     assertShopAccess(auth, shopId);
     const target = await getUserBasic(c.env.DB, userId);
-    if (!target || (target.role !== "CLERK" && target.role !== "SHOP_MANAGER") || target.shop_id !== shopId) throw notFound("スタッフが見つかりません");
+    if (!target || !allShopsOf(target).includes(shopId)) throw notFound("スタッフが見つかりません");
     await setCustomerMode(c.env.DB, auth, userId, c.req.valid("json").enabled);
     return c.json({ ok: true });
   })
@@ -236,28 +237,28 @@ export const shopRoutes = new Hono<AppEnv>()
   .post(
     "/:shopId/staff/:userId/roles",
     staffParam,
-    zValidator("json", z.object({ role: z.enum(ROLES), enabled: z.boolean() })),
+    zValidator("json", z.object({ role: z.enum(ROLES), enabled: z.boolean(), shopIds: z.array(z.string().length(26)).max(200).optional() })),
     async (c) => {
       const auth = requireAuth(c);
       const { shopId, userId } = c.req.valid("param");
       assertShopAccess(auth, shopId);
       const target = await getUserBasic(c.env.DB, userId);
-      if (!target || target.shop_id !== shopId) throw notFound("スタッフが見つかりません");
+      if (!target || !allShopsOf(target).includes(shopId)) throw notFound("スタッフが見つかりません");
       const b = c.req.valid("json");
-      return c.json({ ok: true, changed: await setExtraRole(c.env.DB, auth, userId, b.role, b.enabled, { shopId }) });
+      return c.json({ ok: true, changed: await setExtraRole(c.env.DB, auth, userId, b.role, b.enabled, { shopIds: b.shopIds ?? [shopId] }) });
     },
   )
   // 選んだスタッフへの一括操作(お客様兼用のオン/オフ・削除)。店舗責任者が扱えるのは自店舗の店員だけ(責任者は全体管理者が扱う)
   .post(
     "/:shopId/staff/bulk-action",
     zValidator("param", z.object({ shopId: z.string().length(26) })),
-    zValidator("json", z.object({ ids: z.array(z.string().length(26)).min(1).max(BULK_ACTION_MAX, `一度に操作できるのは${BULK_ACTION_MAX}人までです`), action: z.enum(["customerOn", "customerOff", "delete"]) })),
+    zValidator("json", z.object({ ids: z.array(z.string().length(26)).min(1).max(BULK_ACTION_MAX, `一度に操作できるのは${BULK_ACTION_MAX}人までです`), action: z.enum(["customerOn", "customerOff", "delete", "roleAdd", "roleRemove"]), role: z.enum(ROLES).optional(), shopIds: z.array(z.string().length(26)).max(200).optional() })),
     async (c) => {
       const auth = requireAuth(c);
       const { shopId } = c.req.valid("param");
       assertShopAccess(auth, shopId);
       const b = c.req.valid("json");
-      return c.json(await bulkUserAction(c.env.DB, auth, b.ids, b.action, { shopId }));
+      return c.json(await bulkUserAction(c.env.DB, auth, b.ids, b.action, { shopId, role: b.role, shopIds: b.shopIds ?? [shopId] }));
     },
   )
   // 店員の利用停止/再開(退店・シフト外し)。対象は自店舗の店員だけ

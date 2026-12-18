@@ -30,7 +30,8 @@ import {
 } from "lucide-react";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { lazyRetry } from "@/lib/lazyRetry";
-import { Suspense, useEffect, useState, type ReactNode } from "react";
+import { useActiveShop } from "@/lib/activeShop";
+import { Fragment, Suspense, useEffect, useState, type ReactNode } from "react";
 import { isTrackablePath } from "@shared/analytics";
 import { loadAnalytics, syncGaIdentity, trackPageView } from "@/lib/analytics";
 import { BrowserRouter, Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom";
@@ -155,9 +156,10 @@ const RECEPTION_NAV: NavItem[] = [
 
 /** 自店舗のIDを渡して中身を出す(店舗責任者・店員のページ用) */
 function WithShop({ children }: { children: (shopId: string) => ReactNode }) {
-  const { me } = useAuth();
-  if (!me?.user.shopId) return <p className="p-6 text-center text-sm text-muted-foreground">店舗が割り当てられていません。運営にお問い合わせください</p>;
-  return <>{children(me.user.shopId)}</>;
+  const { shop } = useActiveShop();
+  if (!shop) return <p className="p-6 text-center text-sm text-muted-foreground">店舗が割り当てられていません。運営にお問い合わせください</p>;
+  // 店舗を切り替えたら、画面の状態を作り直す
+  return <Fragment key={shop.id}>{children(shop.id)}</Fragment>;
 }
 
 /** 受付の画面。お客様の対応中の状態を失わないよう、チャージ・払い戻しの画面は切り替えても保持する */

@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { LOAD_FAILED_EVENT } from "@/lib/api";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useActiveRole } from "@/lib/activeRole";
+import { useActiveShop } from "@/lib/activeShop";
 import { heldRoles, isCustomerMe, useAuth } from "@/lib/auth";
 import { ROLE_HOME } from "@/lib/roleHome";
 import { useLocalStorage } from "@/lib/useLocalStorage";
@@ -83,6 +84,7 @@ export function ConsoleLayout({ nav, brand }: { nav: NavItem[]; brand: string })
     };
   }, [reloadView]);
   const activeRole = useActiveRole();
+  const activeShop = useActiveShop();
   const others = heldRoles(me).filter((r) => r !== activeRole);
   const inMyPage = loc.pathname === "/my" || loc.pathname.startsWith("/my/");
   const current = nav.find((n) => (n.end ? loc.pathname === n.to : loc.pathname === n.to || loc.pathname.startsWith(n.to + "/")));
@@ -93,7 +95,7 @@ export function ConsoleLayout({ nav, brand }: { nav: NavItem[]; brand: string })
         <p className="truncate font-semibold">{me.user.nickname}</p>
         <p className="truncate text-muted-foreground">
           {ROLE_LABELS[me.user.role]}
-          {me.user.shopName ? ` / ${me.user.shopName}` : ""}
+          {activeShop.shop ? ` / ${activeShop.shop.name}` : ""}
         </p>
       </div>
     </div>
@@ -166,22 +168,33 @@ export function ConsoleLayout({ nav, brand }: { nav: NavItem[]; brand: string })
           <div className="min-w-0 flex-1">
             <p className="truncate text-base font-bold leading-tight">{current?.label ?? brand}</p>
             <p className="truncate text-xs opacity-90">
-              {me?.user.shopName ? `${me.user.shopName} ・ ` : ""}
+              {activeShop.shop ? `${activeShop.shop.name} ・ ` : ""}
               {settings.festivalName}
             </p>
           </div>
           {me && <span className="hidden max-w-[12rem] truncate text-xs opacity-90 sm:inline">{me.user.nickname}</span>}
           {inMyPage && <NotificationBell />}
-          {others.length > 0 && (
+          {(others.length > 0 || activeShop.shops.length > 1) && (
             <Popover>
               <PopoverTrigger asChild>
                 <button className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-bold hover:bg-white/15" aria-label="使う役割(画面)を切り替える">
                   <ArrowLeftRight className="size-4" />
-                  <span className="hidden sm:inline">役割を切り替え</span>
+                  <span className="hidden sm:inline">{others.length > 0 ? "役割・店舗を切り替え" : "店舗を切り替え"}</span>
                 </button>
               </PopoverTrigger>
               <PopoverContent align="end" className="w-56 p-1.5 text-foreground">
                 <p className="px-2 py-1 text-xs text-muted-foreground">いまは {activeRole ? ROLE_LABELS[activeRole] : ""} の画面です</p>
+                {activeShop.shops.length > 1 && (
+                  <div className="mb-1 border-b pb-1">
+                    <p className="px-2 py-1 text-xs text-muted-foreground">使う店舗</p>
+                    {activeShop.shops.map((s) => (
+                      <button key={s.id} type="button" onClick={() => activeShop.setShop(s.id)} className={cn("block w-full rounded-md px-2 py-2 text-left text-sm font-medium hover:bg-accent", s.id === activeShop.shop?.id && "bg-accent")}>
+                        {s.name}
+                        {s.id === activeShop.shop?.id && <span className="ml-2 text-xs text-muted-foreground">使用中</span>}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {others.map((r) => (
                   <Link key={r} to={ROLE_HOME[r]} className="block rounded-md px-2 py-2 text-sm font-medium hover:bg-accent">
                     {r === "CUSTOMER" ? "お客様(マイページ)" : ROLE_LABELS[r]}の画面へ

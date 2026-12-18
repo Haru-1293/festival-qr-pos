@@ -101,6 +101,7 @@ export function AdminShops() {
   const [shops, setShops] = useState<ShopDto[]>([]);
   const [groups, setGroups] = useState<ShopGroupDto[]>([]);
   const [name, setName] = useState("");
+  const [newCode, setNewCode] = useState("");
   const [addFor, setAddFor] = useState<ShopDto | null>(null);
   const create = useAction();
   const row = useAction();
@@ -117,8 +118,9 @@ export function AdminShops() {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     void create.run(async () => {
-      await api("/admin/shops", { body: { name, displayName: name } });
+      await api("/admin/shops", { body: { name, displayName: name, ...(newCode.trim() ? { code: newCode.trim() } : {}) } });
       setName("");
+      setNewCode("");
       await load();
     });
   };
@@ -143,6 +145,9 @@ export function AdminShops() {
           <form onSubmit={submit} className="flex flex-col gap-3">
             <Field label="店舗名" hint="例: 2年A組 焼きそば">
               <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={50} required />
+            </Field>
+            <Field label="呼び出しボードのID(店舗コード)" hint="任意。呼び出しボードやお客様向けページのURLに使われます(例: yakisoba → /board/yakisoba)。空欄なら自動で決まり、あとから変えられます。英数字(小文字)とハイフンで2〜20文字">
+              <Input value={newCode} onChange={(e) => setNewCode(e.target.value)} maxLength={20} placeholder="例: 2a-yakisoba" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
             </Field>
             <ErrorText message={create.error} />
             <Button type="submit" disabled={create.pending}>

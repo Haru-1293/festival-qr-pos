@@ -5,7 +5,7 @@ import type { AuthContext } from "../env";
 import { auditStmt } from "./audit";
 import { randomToken, sha256Hex } from "./crypto";
 import { badRequest, conflict, forbidden, notFound } from "./errors";
-import { CUSTOMER_MODE_ROLES, canManageUser, parseExtraRoles } from "./userPermission";
+import { CUSTOMER_MODE_ROLES, canManageUser, parseExtraRoles, roleShopsOf } from "./userPermission";
 import { newId } from "./ids";
 import { DEFAULT_EXPIRY_POLICY, getExpiryPolicy, resolveExpiry } from "./expiry";
 import { capByGlobal } from "./globalExpiry";
@@ -151,6 +151,7 @@ interface UserRow {
   qr_issued_at: number | null;
   customer_mode: number;
   extra_roles: string;
+  extra_shops: string;
   profile_locked: number;
   profile_choice_id: string | null;
   school_name: string | null;
@@ -174,8 +175,8 @@ export async function listUsers(
     args.push(...filter.roles, ...filter.roles.map((r) => `%,${r},%`));
   }
   if (filter.shopId) {
-    where.push("(u.shop_id = ? OR u.extra_shop_id = ?)");
-    args.push(filter.shopId, filter.shopId);
+    where.push("(u.shop_id = ? OR u.extra_shops LIKE ?)");
+    args.push(filter.shopId, `%"${filter.shopId}"%`);
   }
   if (filter.q) {
     // 表示名・ログインID・店舗名の部分一致(%と_は文字として扱う)
@@ -190,14 +191,15 @@ export async function listUsers(
   }
   const { results } = await db
     .prepare(
-      `SELECT u.id, u.role, u.login_id, u.nickname, COALESCE(u.shop_id, u.extra_shop_id) AS shop_id, s.display_name AS shop_name, u.status, u.created_at, u.customer_mode, u.extra_roles, u.profile_locked, u.profile_choice_id, u.school_name, pc.label AS profile_label,
+      `SELECT u.id, u.role, u.login_id, u.nickname, u.shop_id, s.display_name AS shop_name, u.status, u.created_at, u.customer_mode, u.extra_roles, u.extra_shops, u.profile_locked, u.profile_choice_id, u.school_name, pc.label AS profile_label,
               (SELECT q.issued_at FROM reception_login_qrs q WHERE q.user_id = u.id AND q.revoked_at IS NULL) AS qr_issued_at
-         FROM users u LEFT JOIN shops s ON s.id = COALESCE(u.shop_id, u.extra_shop_id) LEFT JOIN profile_choices pc ON pc.id = u.profile_choice_id
+         FROM users u LEFT JOIN shops s ON s.id = u.shop_id LEFT JOIN profile_choices pc ON pc.id = u.profile_choice_id
         WHERE ${where.join(" AND ")}
         ORDER BY u.created_at DESC, u.id DESC LIMIT ?`,
     )
     .bind(...args, filter.limit ?? 500)
     .all<UserRow>();
+  const names = new Map((await db.prepare("SELECT id, display_name FROM shops").all<{ id: string; display_name: string }>()).results.map((s) => [s.id, s.display_name]));
   return results.map((r) => ({
     id: r.id,
     role: r.role,
@@ -209,7 +211,8 @@ export async function listUsers(
     createdAt: r.created_at,
     loginQrIssuedAt: r.qr_issued_at,
     customerMode: r.customer_mode === 1,
-    extraRoles: parseExtraRoles(r.extra_roles),
+    extraRoles: parseExtraRoles(r.extra_roles).filter((x) => x !== r.role),
+    roleShops: Object.fromEntries(Object.entries(roleShopsOf(r)).map(([role, ids]) => [role, (ids ?? []).map((id) => ({ id, name: names.get(id) ?? "(不明な店舗)" }))])),
     profileLabel: r.profile_label,
     profileChoiceId: r.profile_choice_id,
     schoolName: r.school_name,
@@ -220,9 +223,9 @@ export async function listUsers(
 export async function getUserBasic(
   db: D1Database,
   id: string,
-): Promise<{ id: string; role: Role; shop_id: string | null; status: string; nickname: string; login_id: string | null } | null> {
+): Promise<{ id: string; role: Role; shop_id: string | null; status: string; nickname: string; login_id: string | null; extra_roles: string; extra_shops: string } | null> {
   return db
-    .prepare("SELECT id, role, COALESCE(shop_id, extra_shop_id) AS shop_id, status, nickname, login_id FROM users WHERE id = ? AND status <> 'DELETED'")
+    .prepare("SELECT id, role, shop_id, status, nickname, login_id, extra_roles, extra_shops FROM users WHERE id = ? AND status <> 'DELETED'")
     .bind(id)
     .first();
 }
@@ -297,7 +300,7 @@ export async function setCustomerMode(
   enabled: boolean,
   profile?: { choiceId: string | null; locked: boolean },
 ): Promise<boolean> {
-  const u = await db.prepare("SELECT id, role, COALESCE(shop_id, extra_shop_id) AS shop_id, customer_mode, extra_roles, status FROM users WHERE id = ? AND status <> 'DELETED'").bind(id).first<{ id: string; role: Role; shop_id: string | null; customer_mode: number; extra_roles: string; status: string }>();
+  const u = await db.prepare("SELECT id, role, shop_id, customer_mode, extra_roles, extra_shops, status FROM users WHERE id = ? AND status <> 'DELETED'").bind(id).first<{ id: string; role: Role; shop_id: string | null; customer_mode: number; extra_roles: string; extra_shops: string; status: string }>();
   if (!u || !CUSTOMER_MODE_ROLES.includes(u.role)) throw notFound("対象のアカウントが見つかりません");
   // 自分より上の権限の人だけが設定できる(全体管理者は自分で設定)
   if (!canManageUser(actor, u, "customerMode")) throw forbidden("このアカウントのお客様兼用は、あなたの権限では設定できません。上の権限の人に依頼してください");

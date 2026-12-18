@@ -3,12 +3,17 @@ import { isShopRole } from "@shared/roles";
 import type { AuthContext } from "../env";
 import { auditStmt } from "./audit";
 import { badRequest, forbidden, notFound } from "./errors";
-import { canGrantRole, heldRoles, joinExtraRoles, parseExtraRoles } from "./userPermission";
+import { canGrantRole, heldRoles, joinExtraRoles, parseExtraRoles, parseExtraShops, roleShopsOf, stringifyExtraShops } from "./userPermission";
 import { setCustomerMode } from "./users";
+
+type Row = { id: string; role: Role; shop_id: string | null; extra_roles: string; extra_shops: string; customer_mode: number };
 
 /**
  * 1つのアカウントに、役割を追加する/外す。「お客様」は従来どおりウォレットを作る/残高0で外す(setCustomerMode)。
- * 本来の役割(users.role)は外せない。店員・店舗責任者を付けるときは店舗が要る(すでに別の店舗の人には付けられない)。
+ * - 本来の役割(users.role)は外せない
+ * - 店員・店舗責任者は、店舗を(複数)選んで付ける。外すときは、店舗を選べばその店舗だけ、選ばなければすべての店舗から外す。
+ *   本来の役割が店員・店舗責任者の人にも、ほかの店舗を追加できる(本来の店舗は外せない)
+ * - 店舗責任者が付けられる・外せるのは、自分が所属する店舗の分だけ
  * 戻り値: 変わったか
  */
 export async function setExtraRole(
@@ -17,40 +22,66 @@ export async function setExtraRole(
   userId: string,
   role: Role,
   enabled: boolean,
-  opts: { shopId?: string } = {},
+  opts: { shopIds?: string[] } = {},
 ): Promise<boolean> {
   const u = await db
-    .prepare("SELECT id, role, shop_id, extra_shop_id, extra_roles, customer_mode FROM users WHERE id = ? AND status <> 'DELETED'")
+    .prepare("SELECT id, role, shop_id, extra_roles, extra_shops, customer_mode FROM users WHERE id = ? AND status <> 'DELETED'")
     .bind(userId)
-    .first<{ id: string; role: Role; shop_id: string | null; extra_shop_id: string | null; extra_roles: string; customer_mode: number }>();
-  if (u) u.shop_id = u.shop_id ?? u.extra_shop_id; // 実際の所属店舗(本来の役割が店舗の役割でなければ extra_shop_id)
+    .first<Row>();
   if (!u) throw notFound("アカウントが見つかりません");
   if (role === "CUSTOMER") {
     if (u.role === "CUSTOMER") throw badRequest("このアカウントは、もともとお客様です");
     return setCustomerMode(db, actor, userId, enabled);
   }
-  if (role === u.role) throw badRequest("この役割は、このアカウントの本来の役割です(外せません)");
-  if (!canGrantRole(actor, u, role)) throw forbidden("この役割は、あなたの権限では設定できません。上の権限の人に依頼してください");
+  if (!canGrantRole(actor, u, role)) throw forbidden("この役割は、あなたの権限では設定できません。自分と同じレベル以上の人や、自分より上のレベルの役割は、上の権限の人に依頼してください");
+  const isAdmin = actor.role === "ADMIN";
   const extras = parseExtraRoles(u.extra_roles);
-  const has = extras.includes(role);
-  if (has === enabled) return false;
-  let shopId = u.shop_id;
-  if (enabled && isShopRole(role)) {
-    if (u.shop_id && opts.shopId && opts.shopId !== u.shop_id) throw badRequest("すでに別の店舗に所属しているため、別の店舗の役割は付けられません");
-    shopId = u.shop_id ?? opts.shopId ?? null;
-    if (!shopId) throw badRequest("店員・店舗責任者を付けるには、店舗を選んでください");
-    const shop = await db.prepare("SELECT 1 AS x FROM shops WHERE id = ? AND status <> 'CLOSED'").bind(shopId).first();
-    if (!shop) throw notFound("店舗が見つかりません");
-  }
-  const next = enabled ? [...extras, role] : extras.filter((r) => r !== role);
+  const shopMap = parseExtraShops(u.extra_shops);
   const before = heldRoles(u);
-  const nextHeld = heldRoles({ ...u, extra_roles: joinExtraRoles(next) });
-  const stillShop = next.some(isShopRole);
+  const beforeShops = roleShopsOf(u);
+  let nextExtras = extras;
+  let nextShops = { ...shopMap };
+
+  if (!isShopRole(role)) {
+    if (role === u.role) throw badRequest("この役割は、このアカウントの本来の役割です(外せません)");
+    if (extras.includes(role) === enabled) return false;
+    nextExtras = enabled ? [...extras, role] : extras.filter((r) => r !== role);
+  } else {
+    const key = role as "CLERK" | "SHOP_MANAGER";
+    const cur = shopMap[key] ?? [];
+    const wanted = [...new Set(opts.shopIds ?? [])];
+    // 店舗責任者は、自分の所属店舗の分しか変えられない
+    if (!isAdmin && wanted.some((s) => !actor.shopIds.includes(s))) throw forbidden("自分が所属していない店舗には設定できません");
+    let next: string[];
+    if (enabled) {
+      if (wanted.length === 0) throw badRequest("店員・店舗責任者を付けるには、店舗を選んでください");
+      const { results } = await db.prepare(`SELECT id FROM shops WHERE id IN (${wanted.map(() => "?").join(",")}) AND status <> 'CLOSED'`).bind(...wanted).all<{ id: string }>();
+      if (results.length !== wanted.length) throw notFound("店舗が見つかりません");
+      next = [...new Set([...cur, ...wanted.filter((s) => !(u.role === role && s === u.shop_id))])];
+    } else {
+      const removable = wanted.length ? wanted : isAdmin ? cur : cur.filter((s) => actor.shopIds.includes(s));
+      next = cur.filter((s) => !removable.includes(s));
+    }
+    nextShops = { ...shopMap, [key]: next };
+    if (next.length === 0) delete nextShops[key];
+    nextExtras = next.length > 0 ? [...new Set([...extras, role])] : extras.filter((r) => r !== role);
+  }
+
+  const extraRolesText = joinExtraRoles(nextExtras);
+  const extraShopsText = stringifyExtraShops(nextShops);
+  if (extraRolesText === joinExtraRoles(extras) && extraShopsText === stringifyExtraShops(shopMap)) return false;
+  const nextRow = { ...u, extra_roles: extraRolesText, extra_shops: extraShopsText };
   await db.batch([
-    // 店舗の追加役割は extra_shop_id に持つ(本来の役割が店舗の役割なら shop_id がすでにある)。店舗の追加役割がなくなったら消す
-    db.prepare("UPDATE users SET extra_roles = ?, extra_shop_id = ? WHERE id = ?").bind(joinExtraRoles(next), u.role === "CLERK" || u.role === "SHOP_MANAGER" ? null : stillShop ? shopId : null, userId),
-    // 外した役割の画面はすぐ使えなくなる(セッションは役割を持たず、リクエストごとに判定する)
-    auditStmt(db, { actor, action: enabled ? "user.role_add" : "user.role_remove", targetType: "user", targetId: userId, before: { roles: before }, after: { roles: nextHeld, role } }),
+    db.prepare("UPDATE users SET extra_roles = ?, extra_shops = ? WHERE id = ?").bind(extraRolesText, extraShopsText, userId),
+    // 外した役割・店舗はすぐ使えなくなる(セッションは役割を持たず、リクエストごとに判定する)
+    auditStmt(db, {
+      actor,
+      action: enabled ? "user.role_add" : "user.role_remove",
+      targetType: "user",
+      targetId: userId,
+      before: { roles: before, shops: beforeShops },
+      after: { roles: heldRoles(nextRow), shops: roleShopsOf(nextRow), role },
+    }),
   ]);
   return true;
 }
