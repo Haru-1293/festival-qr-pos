@@ -21,6 +21,7 @@ import { listPlaces } from "../lib/places";
 import { historyStmt } from "../lib/shopname";
 import { DEFAULT_IMAGE_CACHE_SECONDS, MAX_IMAGE_CACHE_SECONDS, MAX_LOGIN_LIMIT_ATTEMPTS, MAX_LOGIN_LIMIT_WINDOW, MAX_RESET_TTL_MINUTES, SETTING_KEYS, getShopImageSize, getCartOrderEnabled, getTheme, getResetTtlMinutes, getLoginLimit, getAnalytics, getCurrency, getImageCacheSeconds, getOperations, resetImageCacheMemo, DEFAULT_ALLERGEN_IMAGE_CACHE_SECONDS, getAllergenImageCacheSeconds, resetAllergenImageCacheMemo, setSettingStmt } from "../lib/settings";
 import { BULK_ACTION_MAX, bulkUserAction } from "../lib/userActions";
+import { setExtraRole } from "../lib/userRoles";
 import { setCustomerMode, collectLoginQrs, readLoginQr, buildReceptionQrIssue, createStaffUser, getUserBasic, isUniqueViolation, listUsers } from "../lib/users";
 import { nicknameSchema, passwordSchema, staffLoginIdSchema } from "../lib/validation";
 import { BULK_CHARGE_EXECUTE_MAX, BULK_CHARGE_VALIDATE_MAX, bulkChargeRowSchema, executeBulkCharge, validateBulkCharge } from "../lib/bulkCharge";
@@ -481,6 +482,18 @@ export const adminRoutes = new Hono<AppEnv>()
     await setCustomerMode(db, auth, id, enabled);
     return c.json({ ok: true });
   })
+  // 役割の追加・外し(1つのアカウントに複数の役割)。全体管理者はどの役割も付けられる(店員・店舗責任者は店舗を選ぶ)
+  .post(
+    "/users/:id/roles",
+    idParam,
+    zValidator("json", z.object({ role: z.enum(ROLES), enabled: z.boolean(), shopId: idSchema.optional() })),
+    async (c) => {
+      const { id } = c.req.valid("param");
+      const b = c.req.valid("json");
+      const changed = await setExtraRole(c.env.DB, requireAuth(c), id, b.role, b.enabled, { shopId: b.shopId });
+      return c.json({ ok: true, changed });
+    },
+  )
   // 一覧で選んだアカウントへの一括操作(お客様兼用のオン/オフ・削除)。権限のないものは飛ばして、理由を返す
   .post(
     "/users/bulk-action",

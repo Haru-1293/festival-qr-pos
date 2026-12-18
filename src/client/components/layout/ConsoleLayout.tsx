@@ -9,7 +9,9 @@ import { ROLE_LABELS } from "@shared/roles";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { LOAD_FAILED_EVENT } from "@/lib/api";
-import { isCustomerMe, useAuth } from "@/lib/auth";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { useActiveRole } from "@/lib/activeRole";
+import { heldRoles, isCustomerMe, useAuth } from "@/lib/auth";
 import { ROLE_HOME } from "@/lib/roleHome";
 import { useLocalStorage } from "@/lib/useLocalStorage";
 import { cn } from "@/lib/utils";
@@ -80,6 +82,8 @@ export function ConsoleLayout({ nav, brand }: { nav: NavItem[]; brand: string })
       document.removeEventListener("visibilitychange", back);
     };
   }, [reloadView]);
+  const activeRole = useActiveRole();
+  const others = heldRoles(me).filter((r) => r !== activeRole);
   const inMyPage = loc.pathname === "/my" || loc.pathname.startsWith("/my/");
   const current = nav.find((n) => (n.end ? loc.pathname === n.to : loc.pathname === n.to || loc.pathname.startsWith(n.to + "/")));
 
@@ -168,11 +172,23 @@ export function ConsoleLayout({ nav, brand }: { nav: NavItem[]; brand: string })
           </div>
           {me && <span className="hidden max-w-[12rem] truncate text-xs opacity-90 sm:inline">{me.user.nickname}</span>}
           {inMyPage && <NotificationBell />}
-          {me?.user.customerMode && (
-            <Link to={inMyPage ? ROLE_HOME[me.user.role] : "/my"} className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-bold hover:bg-white/15" aria-label={inMyPage ? `${ROLE_LABELS[me.user.role]}の画面へ切り替える` : "お客様の画面(マイページ)へ切り替える"}>
-              <ArrowLeftRight className="size-4" />
-              <span className="hidden sm:inline">{inMyPage ? `${ROLE_LABELS[me.user.role]}の画面へ` : "マイページへ"}</span>
-            </Link>
+          {others.length > 0 && (
+            <Popover>
+              <PopoverTrigger asChild>
+                <button className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-bold hover:bg-white/15" aria-label="使う役割(画面)を切り替える">
+                  <ArrowLeftRight className="size-4" />
+                  <span className="hidden sm:inline">役割を切り替え</span>
+                </button>
+              </PopoverTrigger>
+              <PopoverContent align="end" className="w-56 p-1.5 text-foreground">
+                <p className="px-2 py-1 text-xs text-muted-foreground">いまは {activeRole ? ROLE_LABELS[activeRole] : ""} の画面です</p>
+                {others.map((r) => (
+                  <Link key={r} to={ROLE_HOME[r]} className="block rounded-md px-2 py-2 text-sm font-medium hover:bg-accent">
+                    {r === "CUSTOMER" ? "お客様(マイページ)" : ROLE_LABELS[r]}の画面へ
+                  </Link>
+                ))}
+              </PopoverContent>
+            </Popover>
           )}
           <MyLoginQr>
             {(open) => (

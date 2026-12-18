@@ -40,7 +40,10 @@ export interface Bindings {
 export interface AuthContext {
   sessionHash: string;
   userId: string;
+  /** いま使っている役割。複数の役割を持つ人は、リクエストごとに requireRole が、その入口に合う役割(いちばん高いもの)に切り替える */
   role: Role;
+  /** 持っている役割すべて(本来の役割+追加の役割)。お客様兼用は customerMode で別に持つ */
+  roles: Role[];
   nickname: string;
   loginId: string | null;
   shopId: string | null;

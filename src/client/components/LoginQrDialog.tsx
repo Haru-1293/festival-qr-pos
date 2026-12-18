@@ -1,6 +1,7 @@
 import type { ReceptionQrIssued } from "@shared/api";
 import { ROLE_LABELS, type Role } from "@shared/roles";
 import { PrintSheet } from "@/components/print/PrintSheet";
+import { useActiveRole } from "@/lib/activeRole";
 import { useAuth } from "@/lib/auth";
 
 /**
@@ -22,12 +23,13 @@ export function LoginQrDialog({
   shopName?: string | null;
   onClose: () => void;
 }) {
-  const { me, settings } = useAuth();
+  const { settings } = useAuth();
+  const activeRole = useActiveRole();
   return (
     <PrintSheet
       kind="LOGIN"
       title={`${nickname} さんのログインQR`}
-      canEdit={me?.user.role === "ADMIN"}
+      canEdit={activeRole === "ADMIN"}
       onClose={onClose}
       items={[
         {

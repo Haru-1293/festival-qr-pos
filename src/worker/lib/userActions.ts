@@ -41,7 +41,7 @@ export async function bulkUserAction(
   const uniq = [...new Set(ids)];
   const rows = (
     await db
-      .prepare(`SELECT id, role, shop_id, nickname FROM users WHERE id IN (${uniq.map(() => "?").join(",")}) AND status <> 'DELETED'`)
+      .prepare(`SELECT id, role, COALESCE(shop_id, extra_shop_id) AS shop_id, nickname, extra_roles, customer_mode FROM users WHERE id IN (${uniq.map(() => "?").join(",")}) AND status <> 'DELETED'`)
       .bind(...uniq)
       .all<Target & { nickname: string }>()
   ).results;

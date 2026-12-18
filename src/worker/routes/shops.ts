@@ -10,6 +10,8 @@ import { renameStmts } from "../lib/shopname";
 import { hashPassword } from "../lib/crypto";
 import { badRequest, conflict, notFound } from "../lib/errors";
 import { BULK_ACTION_MAX, bulkUserAction } from "../lib/userActions";
+import { setExtraRole } from "../lib/userRoles";
+import { ROLES } from "@shared/roles";
 import { setCustomerMode, readLoginQr, buildLoginQrIssue, collectLoginQrs, createStaffUser, getUserBasic, isUniqueViolation, listUsers } from "../lib/users";
 import { nicknameSchema, passwordSchema, staffLoginIdSchema } from "../lib/validation";
 import { BULK_EXECUTE_MAX, BULK_VALIDATE_MAX, TEMPLATE_MAX_CHARS, bulkRowSchema, createBulkUser, loadShops, resolveTemplate, saveTemplate, validateBulk } from "../lib/bulkUsers";
@@ -230,6 +232,21 @@ export const shopRoutes = new Hono<AppEnv>()
     await setCustomerMode(c.env.DB, auth, userId, c.req.valid("json").enabled);
     return c.json({ ok: true });
   })
+  // 役割の追加・外し。自分より下のスタッフに、そのスタッフと同じレベルの役割まで(全体管理者はどの役割も)
+  .post(
+    "/:shopId/staff/:userId/roles",
+    staffParam,
+    zValidator("json", z.object({ role: z.enum(ROLES), enabled: z.boolean() })),
+    async (c) => {
+      const auth = requireAuth(c);
+      const { shopId, userId } = c.req.valid("param");
+      assertShopAccess(auth, shopId);
+      const target = await getUserBasic(c.env.DB, userId);
+      if (!target || target.shop_id !== shopId) throw notFound("スタッフが見つかりません");
+      const b = c.req.valid("json");
+      return c.json({ ok: true, changed: await setExtraRole(c.env.DB, auth, userId, b.role, b.enabled, { shopId }) });
+    },
+  )
   // 選んだスタッフへの一括操作(お客様兼用のオン/オフ・削除)。店舗責任者が扱えるのは自店舗の店員だけ(責任者は全体管理者が扱う)
   .post(
     "/:shopId/staff/bulk-action",

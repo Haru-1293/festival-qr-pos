@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { ApiRequestError, api } from "@/lib/api";
-import { useAuth } from "@/lib/auth";
+import { heldRoles, useAuth } from "@/lib/auth";
 import { useAction } from "@/lib/useAction";
 import { TurnstileWidget, useTurnstile } from "@/components/Turnstile";
 import { ProfileFields, useProfileForm } from "@/components/ProfileFields";
@@ -76,8 +76,8 @@ export function PortalLoginPage({ portal }: { portal: Portal }) {
   const accept = useCallback(
     async (res: MeResponse) => {
       // お客様の入口には、お客様としても使う店員・店舗責任者のアカウントも入れる(マイページへ)
-      const asCustomer = cfg.role === "CUSTOMER" && res.user.customerMode === true;
-      if (res.user.role !== cfg.role && !asCustomer) {
+      // (複数の役割を持つ人は、持っている役割の入口から入れる)
+      if (!heldRoles(res).includes(cfg.role)) {
         await api("/auth/logout", { method: "POST", body: {} }).catch(() => undefined);
         setWrongRole(`このアカウントは${ROLE_LABELS[res.user.role]}用です。${ROLE_LABELS[res.user.role]}のログイン画面からログインしてください(${ROLE_HOME[res.user.role]})`);
         return;
@@ -103,7 +103,7 @@ export function PortalLoginPage({ portal }: { portal: Portal }) {
     [qrLogin],
   );
 
-  if (me && me.user.role === cfg.role) return <Navigate to={ROLE_HOME[cfg.role]} replace />;
+  if (me && heldRoles(me).includes(cfg.role)) return <Navigate to={ROLE_HOME[cfg.role]} replace />;
 
   const submit = (e: FormEvent) => {
     e.preventDefault();

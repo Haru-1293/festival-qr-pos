@@ -11,6 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { ApiRequestError, api } from "@/lib/api";
+import { useActiveRole } from "@/lib/activeRole";
 import { useAuth } from "@/lib/auth";
 import { useAction } from "@/lib/useAction";
 import { useRequestId } from "@/lib/useRequestId";
@@ -29,7 +30,8 @@ type Mode = "PARTIAL" | "FULL" | "ARBITRARY";
 /** 注文の一覧 → 詳細 → 返金(確認つき)。店舗責任者は自店舗、全体管理者は店舗を選んで操作する */
 export function RefundManager({ shopId }: { shopId: string }) {
   const { money, me } = useAuth();
-  const isAdmin = me?.user.role === "ADMIN";
+  const activeRole = useActiveRole();
+  const isAdmin = activeRole === "ADMIN";
   const [orders, setOrders] = useState<OrderSummary[]>([]);
   const [q, setQ] = useState("");
   const [productId, setProductId] = useState("ALL");

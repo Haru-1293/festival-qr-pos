@@ -1,10 +1,12 @@
-import { Lock, ShoppingBag, UserRound } from "lucide-react";
+import { Lock, ShieldCheck, ShoppingBag, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { UserDto } from "@shared/api";
+import { ROLE_LABELS } from "@shared/roles";
 import { SCHOOL_NAME_MAX, type ProfileChoiceAdmin } from "@shared/profile";
 import { ErrorText, Field } from "@/components/Shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { RolesDialog } from "@/components/RolesDialog";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -21,6 +23,11 @@ export function UserAccountBadges({ u }: { u: UserDto }) {
   return (
     <>
       {u.customerMode && <Badge variant="muted">お客様兼用</Badge>}
+      {u.extraRoles.map((r) => (
+        <Badge key={r} variant="muted">
+          +{ROLE_LABELS[r]}
+        </Badge>
+      ))}
       {u.profileLabel && (
         <Badge variant="muted">
           {u.profileLocked && <Lock className="mr-1 inline size-3" />}
@@ -35,6 +42,7 @@ export function UserAccountButtons({ u, onChanged }: { u: UserDto; onChanged: ()
   const confirm = useConfirm();
   const act = useAction();
   const [open, setOpen] = useState(false);
+  const [rolesOpen, setRolesOpen] = useState(false);
   const { me } = useAuth();
   // 兼用にできるのは、店員・店舗責任者・受付(全体管理者が設定)と、全体管理者本人(自分の行だけ)
   const isStaff = u.role === "CLERK" || u.role === "SHOP_MANAGER" || u.role === "RECEPTION" || (u.role === "ADMIN" && u.id === me?.user.id);
@@ -63,6 +71,12 @@ export function UserAccountButtons({ u, onChanged }: { u: UserDto; onChanged: ()
           <UserRound className="!size-4" /> 属性
         </Button>
       )}
+      {u.role !== "CUSTOMER" && (
+        <Button size="sm" variant="outline" onClick={() => setRolesOpen(true)} disabled={act.pending}>
+          <ShieldCheck className="!size-4" /> 役割
+        </Button>
+      )}
+      {rolesOpen && <RolesDialog u={u} viewer="ADMIN" onClose={() => setRolesOpen(false)} onChanged={onChanged} />}
       {act.error && <span className="w-full text-xs text-destructive">{act.error}</span>}
       {open && <ProfileDialog u={u} onClose={() => setOpen(false)} onSaved={onChanged} />}
     </>

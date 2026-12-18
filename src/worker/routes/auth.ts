@@ -15,6 +15,7 @@ import { assertNotLimited, clearFailures, loadLimitState, recordFailure } from "
 import { buildSessionStmts, clearSessionCookie, deviceLabelFrom, writeSessionCookie } from "../lib/session";
 import { capByGlobal } from "../lib/globalExpiry";
 import { currentLegalVersions } from "../lib/legal";
+import { parseExtraRoles } from "../lib/userPermission";
 import { buildLoginQrIssue, isLoginQrRole, isUniqueViolation, readLoginQr, roleOfLoginQr } from "../lib/users";
 import { vaultSecret } from "../lib/vault";
 import { isCustomerAccount, requireAuth } from "../middleware/auth";
@@ -33,13 +34,14 @@ interface MeRow {
   shop_id: string | null;
   shop_name: string | null;
   customer_mode: number;
+  extra_roles: string;
 }
 
 /** ログイン中ユーザーの表示用情報(顧客はウォレットも返す) */
 export async function loadMe(db: D1Database, auth: Pick<AuthContext, "userId">): Promise<MeResponse> {
   const row = await db
     .prepare(
-      `SELECT u.id, u.role, u.nickname, u.login_id, u.shop_id, u.customer_mode, s.display_name AS shop_name
+      `SELECT u.id, u.role, u.nickname, u.login_id, u.shop_id, u.customer_mode, u.extra_roles, s.display_name AS shop_name
          FROM users u LEFT JOIN shops s ON s.id = u.shop_id WHERE u.id = ?`,
     )
     .bind(auth.userId)
@@ -58,6 +60,7 @@ export async function loadMe(db: D1Database, auth: Pick<AuthContext, "userId">):
     user: {
       id: row.id,
       role: row.role,
+      roles: [row.role, ...parseExtraRoles(row.extra_roles)],
       nickname: row.nickname,
       loginId: row.login_id,
       shopId: row.shop_id,

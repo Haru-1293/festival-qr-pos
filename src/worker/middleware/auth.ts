@@ -2,6 +2,7 @@ import { getCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
 import type { Role } from "@shared/roles";
 import { isShopRole } from "@shared/roles";
+import { parseExtraRoles, roleLevel } from "../lib/userPermission";
 import type { AppEnv, AuthContext } from "../env";
 import { sha256Hex } from "../lib/crypto";
 import { forbidden, unauthorized } from "../lib/errors";
@@ -31,6 +32,7 @@ interface SessionRow {
   login_id: string | null;
   shop_id: string | null;
   customer_mode: number;
+  extra_roles: string;
 }
 
 /** Cookie からセッションを復元して c.var.auth に入れる。無効なら Cookie を消す */
@@ -41,7 +43,7 @@ export const sessionLoader = createMiddleware<AppEnv>(async (c, next) => {
     const hash = await sha256Hex(sid);
     const now = Date.now();
     const row = await c.env.DB.prepare(
-      `SELECT s.id_hash, s.last_seen_at, u.id, u.role, u.nickname, u.login_id, u.shop_id, u.customer_mode
+      `SELECT s.id_hash, s.last_seen_at, u.id, u.role, u.nickname, u.login_id, COALESCE(u.shop_id, u.extra_shop_id) AS shop_id, u.customer_mode, u.extra_roles
          FROM sessions s JOIN users u ON u.id = s.user_id
         WHERE s.id_hash = ? AND s.expires_at > ? AND u.status = 'ACTIVE'`,
     )
@@ -52,6 +54,7 @@ export const sessionLoader = createMiddleware<AppEnv>(async (c, next) => {
         sessionHash: row.id_hash,
         userId: row.id,
         role: row.role,
+        roles: [row.role, ...parseExtraRoles(row.extra_roles)],
         nickname: row.nickname,
         loginId: row.login_id,
         shopId: row.shop_id,
@@ -83,7 +86,10 @@ export function requireAuth(c: { get(key: "auth"): AuthContext | null }): AuthCo
 export function requireRole(...roles: Role[]) {
   return createMiddleware<AppEnv>(async (c, next) => {
     const auth = requireAuth(c);
-    if (!roles.includes(auth.role)) throw forbidden();
+    // 複数の役割を持つ人: この入口に合う役割のうち、いちばん高いものとして扱う
+    const match = auth.roles.filter((r) => roles.includes(r)).sort((a, b) => roleLevel(b) - roleLevel(a))[0];
+    if (!match) throw forbidden();
+    if (match !== auth.role) c.set("auth", { ...auth, role: match });
     await next();
   });
 }

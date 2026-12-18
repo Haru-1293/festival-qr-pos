@@ -15,6 +15,8 @@ export interface SessionUser {
   shopName: string | null;
   /** 店員・店舗責任者のアカウントを、お客様(ウォレット・マイページ)としても使っている */
   customerMode?: boolean;
+  /** 持っている役割すべて(本来の役割+追加の役割。お客様兼用は customerMode) */
+  roles: Role[];
 }
 
 export interface WalletSummary {
@@ -63,6 +65,8 @@ export interface UserDto {
   loginQrIssuedAt: number | null;
   /** お客様としても使うアカウント(店員・店舗責任者) */
   customerMode: boolean;
+  /** 追加の役割(本来の役割のほかに持っているもの。お客様兼用は customerMode) */
+  extraRoles: Role[];
   /** 属性(生徒など)。未設定は null */
   profileLabel: string | null;
   profileChoiceId: string | null;

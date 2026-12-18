@@ -1,8 +1,9 @@
 import type { Role } from "@shared/roles";
-import { CheckSquare, KeyRound, Pencil, QrCode, ShoppingBag, UserPlus } from "lucide-react";
+import { ShieldCheck, CheckSquare, KeyRound, Pencil, QrCode, ShoppingBag, UserPlus } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { ReceptionQrIssued, UserDto } from "@shared/api";
 import { ROLE_LABELS } from "@shared/roles";
+import { RolesDialog } from "@/components/RolesDialog";
 import { RowCheck, SelectionBar, useSelection } from "@/components/BulkSelect";
 import { LoginQrBulkPrint } from "@/components/LoginQrBulkPrint";
 import { BulkUserImport } from "@/pages/admin/BulkUserImport";
@@ -16,6 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api } from "@/lib/api";
 import { useAction } from "@/lib/useAction";
+import { useActiveRole } from "@/lib/activeRole";
 import { useAuth } from "@/lib/auth";
 import { formatDateTime } from "@/lib/utils";
 import { useConfirm, useNotify, usePrompt } from "@/lib/confirm";
@@ -39,9 +41,11 @@ export function StaffManager({ shopId }: { shopId: string }) {
     shopName?: string | null;
   } | null>(null);
   const [alsoCustomer, setAlsoCustomer] = useState(false);
-  const isAdmin = me?.user.role === "ADMIN";
+  const activeRole = useActiveRole();
+  const isAdmin = activeRole === "ADMIN";
   // 店舗責任者が扱えるのは店員だけ(責任者は全体管理者が設定する)。自分自身も対象外
   const manageable = (u: UserDto) => u.id !== me?.user.id && (isAdmin || u.role === "CLERK");
+  const [rolesFor, setRolesFor] = useState<UserDto | null>(null);
   const sel = useSelection(staff.filter(manageable).map((u) => u.id));
   const create = useAction();
   const row = useAction();
@@ -188,6 +192,8 @@ export function StaffManager({ shopId }: { shopId: string }) {
         </CardContent>
       </Card>
 
+      {rolesFor && <RolesDialog u={rolesFor} viewer={isAdmin ? "ADMIN" : "SHOP_MANAGER"} shopId={shopId} onClose={() => setRolesFor(null)} onChanged={() => load().catch(() => undefined)} />}
+
       <BulkUserImport scope={{ kind: "SHOP", shopId }} onDone={() => void load().catch(() => undefined)} />
 
       <LoginQrBulkPrint scope={{ kind: "SHOP", shopId }} />
@@ -223,6 +229,11 @@ export function StaffManager({ shopId }: { shopId: string }) {
                 <div className="flex shrink-0 gap-1.5">
                   <Badge variant="muted">{ROLE_LABELS[u.role]}</Badge>
                   {u.customerMode && <Badge variant="muted">お客様兼用</Badge>}
+                  {u.extraRoles.map((r) => (
+                    <Badge key={r} variant="muted">
+                      +{ROLE_LABELS[r]}
+                    </Badge>
+                  ))}
                   {u.status !== "ACTIVE" && <Badge variant="warning">停止中</Badge>}
                 </div>
               </div>
@@ -274,6 +285,11 @@ export function StaffManager({ shopId }: { shopId: string }) {
                   >
                     <ShoppingBag className="!size-4" /> {u.customerMode ? "お客様兼用をやめる" : "お客様としても使う"}
                   </Button>}
+                  {manageable(u) && (
+                    <Button size="sm" variant="outline" disabled={row.pending} onClick={() => setRolesFor(u)}>
+                      <ShieldCheck className="!size-4" /> 役割
+                    </Button>
+                  )}
                   <Button size="sm" variant="outline" onClick={() => toggle(u)} disabled={row.pending}>
                     {u.status === "ACTIVE" ? "利用停止" : "再開"}
                   </Button>

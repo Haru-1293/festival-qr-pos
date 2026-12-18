@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
-import { useAuth } from "@/lib/auth";
+import { useActiveRole } from "@/lib/activeRole";
 import { useAction } from "@/lib/useAction";
 import { cn } from "@/lib/utils";
 
@@ -106,7 +106,7 @@ function OrderCard({
 
 /** 注文ステータス(調理中・提供可能)。店員・店舗責任者が使う。オプションがオフの店舗では案内だけ出す */
 export function OrdersBoard({ shopId }: { shopId: string }) {
-  const { me } = useAuth();
+  const activeRole = useActiveRole();
   const [orders, setOrders] = useState<TrackedOrderDto[] | null>(null);
   const [enabled, setEnabled] = useState(true);
   const [now, setNow] = useState(Date.now());
@@ -155,7 +155,7 @@ export function OrdersBoard({ shopId }: { shopId: string }) {
         <p className="mb-1 flex items-center gap-2 text-base font-bold text-foreground">
           <ChefHat className="size-5" /> 注文ステータスは使われていません
         </p>
-        <p>{me?.user.role === "SHOP_MANAGER" ? "「店舗設定」でオンにすると、支払いのたびに注文が「調理中」として並びます。" : "店舗責任者が「店舗設定」でオンにすると使えます。"}</p>
+        <p>{activeRole === "SHOP_MANAGER" ? "「店舗設定」でオンにすると、支払いのたびに注文が「調理中」として並びます。" : "店舗責任者が「店舗設定」でオンにすると使えます。"}</p>
       </Card>
     );
   }

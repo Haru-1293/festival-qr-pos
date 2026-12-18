@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { api, errorMessage } from "@/lib/api";
+import { useActiveRole } from "@/lib/activeRole";
 import { useAuth } from "@/lib/auth";
 import { useConfirm } from "@/lib/confirm";
 
@@ -57,7 +58,8 @@ function leavesOf(n: Node): string[] {
  * 「店舗ごと」「種別ごと」にまとめて、まとまりのチェックで全員をまとめて選び、開いて個別に外す・足すこともできる。
  */
 export function LoginQrBulkPrint({ scope }: { scope: { kind: "ADMIN" } | { kind: "SHOP"; shopId: string } }) {
-  const { me, settings } = useAuth();
+  const { settings } = useAuth();
+  const activeRole = useActiveRole();
   const confirm = useConfirm();
   const [users, setUsers] = useState<UserDto[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -183,7 +185,7 @@ export function LoginQrBulkPrint({ scope }: { scope: { kind: "ADMIN" } | { kind:
           <PrintSheet
             kind="LOGIN"
             title="ログインQRのまとめて印刷"
-            canEdit={me?.user.role === "ADMIN"}
+            canEdit={activeRole === "ADMIN"}
             cutLines
             onClose={() => setSheet(null)}
             items={sheet.items.map((i) => ({

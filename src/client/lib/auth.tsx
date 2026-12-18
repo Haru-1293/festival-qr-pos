@@ -1,3 +1,4 @@
+import type { Role } from "@shared/roles";
 import { DEFAULT_ANALYTICS, type AnalyticsSettings } from "@shared/analytics";
 import { DEFAULT_PROFILE_SETTINGS, type ProfileSettings } from "@shared/profile";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
@@ -116,3 +117,11 @@ export function useAuth(): AuthState {
 
 /** お客様の機能(ウォレット・マイページ)を使えるアカウント: お客様、またはお客様としても使う店員・店舗責任者 */
 export const isCustomerMe = (me: MeResponse | null | undefined): boolean => !!me && (me.user.role === "CUSTOMER" || me.user.customerMode === true);
+
+/** 持っている役割すべて(本来の役割+追加の役割+お客様兼用) */
+export function heldRoles(me: MeResponse | null | undefined): Role[] {
+  if (!me) return [];
+  const rs: Role[] = me.user.roles?.length ? [...me.user.roles] : [me.user.role];
+  if (me.user.customerMode && !rs.includes("CUSTOMER")) rs.push("CUSTOMER");
+  return rs;
+}

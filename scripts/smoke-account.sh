@@ -239,6 +239,37 @@ expect "お客様は削除、管理者は飛ばされる" 1 "$(jget "['done']")"
 expect "削除の監査ログ" 3 "$(sqlv "SELECT COUNT(*) FROM audit_logs WHERE action='user.delete'")"
 req $MG POST /api/admin/users/bulk-action "{\"ids\":[\"$SEL3\"],\"action\":\"delete\"}"; check "管理者用の一括はお店の人は使えない(403)" 403
 
+echo "== 1つのアカウントに複数の役割 =="
+CJ=$TMP/sel1.jar
+req $CJ POST /api/auth/login '{"loginId":"sel-1","password":"clerkpass1"}'; check "店員 sel-1 ログイン" 200
+req $CJ GET /api/shops/$SA/staff; check "店員のままでは責任者の画面を使えない(403)" 403
+req $MG POST /api/shops/$SA/staff/$SEL1/roles '{"role":"SHOP_MANAGER","enabled":true}'; check "店舗責任者は上の役割を付けられない(403)" 403
+req $MG POST /api/shops/$SA/staff/$SEL1/roles '{"role":"ADMIN","enabled":true}'; check "店舗責任者は全体管理者を付けられない(403)" 403
+req $MG POST /api/shops/$SA/staff/$SEL1/roles '{"role":"RECEPTION","enabled":true}'; check "店舗責任者は受付を付けられない(403)" 403
+req $MG POST /api/shops/$SA/staff/$SEL1/roles '{"role":"CLERK","enabled":false}'; check "本来の役割は外せない(400)" 400
+req $MG POST /api/shops/$SA/staff/$M2/roles '{"role":"CLERK","enabled":true}'; check "同じレベルの責任者には付けられない(403)" 403
+req $ADMIN POST /api/admin/users/$SEL1/roles '{"role":"SHOP_MANAGER","enabled":true}'; check "全体管理者が責任者の役割を追加" 200
+expect "追加の役割が保存された" "SHOP_MANAGER" "$(sqlv "SELECT extra_roles FROM users WHERE id='$SEL1'")"
+req $CJ GET /api/shops/$SA/staff; check "追加した役割で責任者の画面を使える" 200
+req $CJ GET /api/auth/me; expect "me に役割の一覧" "['CLERK', 'SHOP_MANAGER']" "$(jget "['user']['roles']")"
+req $CJ GET /api/admin/shops; check "持っていない役割(全体管理者)は使えない(403)" 403
+req $ADMIN POST /api/admin/users/$SEL1/roles '{"role":"ADMIN","enabled":true}'; check "全体管理者は全体管理者の役割も付けられる" 200
+req $CJ GET /api/admin/shops; check "追加した全体管理者の役割を使える" 200
+req $ADMIN POST /api/admin/users/$SEL1/roles '{"role":"ADMIN","enabled":false}'; check "外す" 200
+req $CJ GET /api/admin/shops; check "外したら使えない(403)" 403
+req $MG POST /api/shops/$SA/staff/$SEL1/roles '{"role":"CUSTOMER","enabled":true}'; check "責任者は、責任者の役割を持つ人には付けられない(403)" 403
+req $ADMIN POST /api/admin/users/$SEL1/roles '{"role":"SHOP_MANAGER","enabled":false}'; check "責任者の役割を外す" 200
+req $MG POST /api/shops/$SA/staff/$SEL1/roles '{"role":"CUSTOMER","enabled":true}'; check "店舗責任者が店員にお客様の役割を付ける(同じレベル以下)" 200
+expect "お客様兼用になった" 1 "$(sqlv "SELECT customer_mode FROM users WHERE id='$SEL1'")"
+req $ADMIN POST /api/admin/users/$RID/roles '{"role":"CLERK","enabled":true}'; check "店舗のない受付に店員を付けるには店舗が要る(400)" 400
+req $ADMIN POST /api/admin/users/$RID/roles "{\"role\":\"CLERK\",\"enabled\":true,\"shopId\":\"$SA\"}"; check "店舗を選べば付けられる" 200
+expect "受付のアカウントが店舗に所属した" "$SA" "$(sqlv "SELECT extra_shop_id FROM users WHERE id='$RID'")"
+req $RJ GET /api/pos/$SA/catalog; [ "$(code)" != "403" ] && { pass=$((pass+1)); echo "  ok   受付が店員の画面(POS)も使える ($(code))"; } || { fail=$((fail+1)); echo "  FAIL 受付が店員のPOSを使えない"; }
+req $ADMIN GET "/api/admin/users?role=CLERK&limit=100"; expect "役割で絞ると追加の役割の人も出る" "True" "$(python3 -I -c "import json;print(any(u['id']=='$RID' for u in json.load(open('$TMP/body'))['users']))")"
+req $ADMIN POST /api/admin/users/$AID/roles '{"role":"RECEPTION","enabled":true}'; check "全体管理者が自分に役割を付ける" 200
+expect "役割の監査ログ" "True" "$([ "$(sqlv "SELECT COUNT(*) FROM audit_logs WHERE action='user.role_add'")" -ge 4 ] && echo True || echo False)"
+req $ADMIN POST /api/admin/users/$S1/roles '{"role":"CLERK","enabled":true}'; check "削除済みのお客様は見つからない(404)" 404
+
 echo
 echo "pass=$pass fail=$fail"
 [ $fail -eq 0 ]
