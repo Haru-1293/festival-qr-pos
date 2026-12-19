@@ -3,7 +3,7 @@ import { vaultSecret } from "../lib/vault";
 import { zv as zValidator } from "../lib/validate";
 import { Hono } from "hono";
 import { z } from "zod";
-import type { AppEnv } from "../env";
+import type { AppEnv, AuthContext } from "../env";
 import { auditStmt } from "../lib/audit";
 import type { ReceptionQrIssued, ShopNameHistoryItem, ShopOptions } from "@shared/api";
 import { renameStmts } from "../lib/shopname";
@@ -11,9 +11,9 @@ import { hashPassword } from "../lib/crypto";
 import { badRequest, conflict, notFound } from "../lib/errors";
 import { BULK_ACTION_MAX, bulkUserAction } from "../lib/userActions";
 import { setExtraRole } from "../lib/userRoles";
-import { allShopsOf } from "../lib/userPermission";
+import { allShopsOf, canGrantRole } from "../lib/userPermission";
 import { ROLES } from "@shared/roles";
-import { setCustomerMode, readLoginQr, buildLoginQrIssue, collectLoginQrs, createStaffUser, getUserBasic, isUniqueViolation, listUsers } from "../lib/users";
+import { setCustomerMode, readLoginQr, buildLoginQrIssue, collectLoginQrs, qrIssuable, type LoginQrRole, createStaffUser, getUserBasic, isUniqueViolation, listUsers } from "../lib/users";
 import { nicknameSchema, passwordSchema, staffLoginIdSchema } from "../lib/validation";
 import { BULK_EXECUTE_MAX, BULK_VALIDATE_MAX, TEMPLATE_MAX_CHARS, bulkRowSchema, createBulkUser, loadShops, resolveTemplate, saveTemplate, validateBulk } from "../lib/bulkUsers";
 import { assertShopAccess, requireAuth, requireRole } from "../middleware/auth";
@@ -25,6 +25,11 @@ const staffParam = zValidator("param", z.object({ shopId: z.string().length(26),
  * 店舗単位のAPI。店舗責任者は自店舗だけ、全体管理者は全店舗を操作できる。
  * 店員のアカウント登録は店舗責任者が行う(店員自身は不可)。
  */
+/** 店舗責任者(全体管理者)が、この店舗のスタッフのログインQRを扱えるか: お客様・全体管理者以外で、自分より下位・同じ店舗の人 */
+function shopQrTarget(auth: AuthContext, t: Parameters<typeof canGrantRole>[1], shopId: string): boolean {
+  return qrIssuable(t.role) && allShopsOf(t).includes(shopId) && canGrantRole(auth, t, "CLERK");
+}
+
 export const shopRoutes = new Hono<AppEnv>()
   .use("*", requireRole("SHOP_MANAGER", "ADMIN"))
 
@@ -197,7 +202,7 @@ export const shopRoutes = new Hono<AppEnv>()
     const auth = requireAuth(c);
     const { shopId } = c.req.valid("param");
     assertShopAccess(auth, shopId);
-    const r = await collectLoginQrs(c.env.DB, auth, vaultSecret(c.env), c.req.valid("json").ids, (u) => u.role === "CLERK" && u.shop_id === shopId);
+    const r = await collectLoginQrs(c.env.DB, auth, vaultSecret(c.env), c.req.valid("json").ids, (u) => shopQrTarget(auth, u, shopId));
     c.header("Cache-Control", "no-store");
     return c.json(r);
   })
@@ -335,9 +340,9 @@ export const shopRoutes = new Hono<AppEnv>()
       const { shopId, userId } = c.req.valid("param");
       assertShopAccess(auth, shopId);
       const target = await getUserBasic(c.env.DB, userId);
-      if (!target || target.role !== "CLERK" || target.shop_id !== shopId) throw notFound("店員が見つかりません");
+      if (!target || !shopQrTarget(auth, target, shopId)) throw notFound("対象のスタッフが見つかりません");
       if (target.status !== "ACTIVE") throw badRequest("停止中の店員にはQRを発行できません");
-      const qr = await buildLoginQrIssue(c.env.DB, auth, userId, "CLERK", c.req.valid("json").reason ?? "再発行", vaultSecret(c.env));
+      const qr = await buildLoginQrIssue(c.env.DB, auth, userId, target.role as LoginQrRole, c.req.valid("json").reason ?? "再発行", vaultSecret(c.env));
       await c.env.DB.batch(qr.stmts);
       return c.json({ userId, token: qr.token } satisfies ReceptionQrIssued);
     },
@@ -348,7 +353,7 @@ export const shopRoutes = new Hono<AppEnv>()
     const { shopId, userId } = c.req.valid("param");
     assertShopAccess(auth, shopId);
     const target = await getUserBasic(c.env.DB, userId);
-    if (!target || target.role !== "CLERK" || target.shop_id !== shopId) throw notFound("店員が見つかりません");
+    if (!target || !shopQrTarget(auth, target, shopId)) throw notFound("対象のスタッフが見つかりません");
     const qr = await readLoginQr(c.env.DB, vaultSecret(c.env), userId);
     if (!qr) throw notFound("このQRは再表示できません(保存される前に発行されたQRです)。「QR再発行」で作り直してください", "QR_NOT_STORED");
     await c.env.DB.batch([auditStmt(c.env.DB, { actor: auth, action: "login_qr.view", targetType: "user", targetId: userId })]);
@@ -366,7 +371,7 @@ export const shopRoutes = new Hono<AppEnv>()
       assertShopAccess(auth, shopId);
       const { reason } = c.req.valid("json");
       const target = await getUserBasic(c.env.DB, userId);
-      if (!target || target.role !== "CLERK" || target.shop_id !== shopId) throw notFound("店員が見つかりません");
+      if (!target || !shopQrTarget(auth, target, shopId)) throw notFound("対象のスタッフが見つかりません");
       await c.env.DB.batch([
         c.env.DB.prepare(
           "UPDATE reception_login_qrs SET revoked_at = ?, revoked_by = ?, revoke_reason = ? WHERE user_id = ? AND revoked_at IS NULL",

@@ -245,12 +245,12 @@ export function StaffManager({ shopId }: { shopId: string }) {
                   <Button size="sm" variant="outline" onClick={() => resetPassword(u)} disabled={row.pending}>
                     <KeyRound className="!size-4" /> パスワード再設定
                   </Button>
-                  {u.role === "CLERK" && (
+                  {manageable(u) && (
                     <Button size="sm" variant="outline" onClick={() => issueQr(u)} disabled={row.pending || u.status !== "ACTIVE"}>
                       <QrCode className="!size-4" /> {u.loginQrIssuedAt ? "QR再発行" : "ログインQR発行"}
                     </Button>
                   )}
-                  {u.role === "CLERK" && u.loginQrIssuedAt && u.status === "ACTIVE" && (
+                  {manageable(u) && u.loginQrIssuedAt && u.status === "ACTIVE" && (
                     <Button
                       size="sm"
                       variant="outline"
@@ -265,7 +265,7 @@ export function StaffManager({ shopId }: { shopId: string }) {
                       <QrCode className="!size-4" /> QR表示・印刷
                     </Button>
                   )}
-                  {u.role === "CLERK" && u.loginQrIssuedAt && (
+                  {manageable(u) && u.loginQrIssuedAt && (
                     <Button size="sm" variant="outline" onClick={() => revokeQr(u)} disabled={row.pending}>
                       QR失効
                     </Button>
@@ -295,7 +295,7 @@ export function StaffManager({ shopId }: { shopId: string }) {
                       {u.status === "ACTIVE" ? "利用停止" : "再開"}
                     </Button>
                   )}
-                  {u.role === "CLERK" && u.loginQrIssuedAt && <span className="self-center text-xs text-muted-foreground">QR発行 {formatDateTime(u.loginQrIssuedAt)}</span>}
+                  {manageable(u) && u.loginQrIssuedAt && <span className="self-center text-xs text-muted-foreground">QR発行 {formatDateTime(u.loginQrIssuedAt)}</span>}
                 </div>
               )}
             </div>

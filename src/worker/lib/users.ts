@@ -78,6 +78,10 @@ export type LoginQrRole = keyof typeof LOGIN_QR_PREFIX;
 export function isLoginQrRole(r: string): r is LoginQrRole {
   return r in LOGIN_QR_PREFIX;
 }
+/** 全体管理者が他のアカウントに発行できるログインQR: お客様と全体管理者(本人だけが自分のQRを扱う)を除く、すべての担当者 */
+export function qrIssuable(role: string): boolean {
+  return isLoginQrRole(role) && role !== "ADMIN";
+}
 /** トークンの先頭から役割を調べる(形式が正しくなければ null) */
 export function roleOfLoginQr(token: string): LoginQrRole | null {
   const m = /^FES1:([RCMA]):[A-Za-z0-9_-]{32}$/.exec(token);
@@ -258,7 +262,7 @@ export async function collectLoginQrs(
   actor: AuthContext,
   secret: string | null,
   ids: string[],
-  allowed: (u: { role: Role; shop_id: string | null }) => boolean,
+  allowed: (u: { id: string; role: Role; shop_id: string | null; extra_roles: string | null; extra_shops: string | null }) => boolean,
 ): Promise<{ items: LoginQrItem[]; issued: number; skipped: number }> {
   const items: LoginQrItem[] = [];
   let issued = 0;
@@ -266,9 +270,9 @@ export async function collectLoginQrs(
   const stmts: D1PreparedStatement[] = [];
   for (const id of [...new Set(ids)]) {
     const u = await db
-      .prepare("SELECT u.id, u.role, u.login_id, u.nickname, u.shop_id, u.status, s.display_name AS shop_name FROM users u LEFT JOIN shops s ON s.id = u.shop_id WHERE u.id = ? AND u.status = 'ACTIVE'")
+      .prepare("SELECT u.id, u.role, u.login_id, u.nickname, u.shop_id, u.extra_roles, u.extra_shops, u.status, s.display_name AS shop_name FROM users u LEFT JOIN shops s ON s.id = u.shop_id WHERE u.id = ? AND u.status = 'ACTIVE'")
       .bind(id)
-      .first<{ id: string; role: Role; login_id: string | null; nickname: string; shop_id: string | null; shop_name: string | null }>();
+      .first<{ id: string; role: Role; login_id: string | null; nickname: string; shop_id: string | null; extra_roles: string | null; extra_shops: string | null; shop_name: string | null }>();
     if (!u || !isLoginQrRole(u.role) || !allowed(u)) {
       skipped++;
       continue;

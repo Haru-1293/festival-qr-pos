@@ -22,7 +22,7 @@ import { historyStmt } from "../lib/shopname";
 import { DEFAULT_IMAGE_CACHE_SECONDS, MAX_IMAGE_CACHE_SECONDS, MAX_LOGIN_LIMIT_ATTEMPTS, MAX_LOGIN_LIMIT_WINDOW, MAX_RESET_TTL_MINUTES, SETTING_KEYS, getShopImageSize, getCartOrderEnabled, getTheme, getResetTtlMinutes, getLoginLimit, getAnalytics, getCurrency, getImageCacheSeconds, getOperations, resetImageCacheMemo, DEFAULT_ALLERGEN_IMAGE_CACHE_SECONDS, getAllergenImageCacheSeconds, resetAllergenImageCacheMemo, setSettingStmt } from "../lib/settings";
 import { BULK_ACTION_MAX, bulkUserAction } from "../lib/userActions";
 import { setExtraRole } from "../lib/userRoles";
-import { setCustomerMode, collectLoginQrs, readLoginQr, buildReceptionQrIssue, createStaffUser, getUserBasic, isUniqueViolation, listUsers } from "../lib/users";
+import { setCustomerMode, collectLoginQrs, readLoginQr, buildReceptionQrIssue, buildLoginQrIssue, qrIssuable, type LoginQrRole, createStaffUser, getUserBasic, isUniqueViolation, listUsers } from "../lib/users";
 import { nicknameSchema, passwordSchema, staffLoginIdSchema } from "../lib/validation";
 import { BULK_CHARGE_EXECUTE_MAX, BULK_CHARGE_VALIDATE_MAX, bulkChargeRowSchema, executeBulkCharge, validateBulkCharge } from "../lib/bulkCharge";
 import { BULK_EXECUTE_MAX, BULK_KINDS, BULK_VALIDATE_MAX, TEMPLATE_MAX_CHARS, bulkRowSchema, createBulkUser, loadShops, resolveTemplate, saveTemplate, validateBulk } from "../lib/bulkUsers";
@@ -356,7 +356,7 @@ export const adminRoutes = new Hono<AppEnv>()
   // ログインQRのまとめて印刷用データ(全体管理者より下の担当者: 店舗責任者・店員・受付)。QRがない人には新しく発行する
   .post("/users/login-qrs", zValidator("json", z.object({ ids: z.array(idSchema).min(1).max(100) })), async (c) => {
     const auth = requireAuth(c);
-    const r = await collectLoginQrs(c.env.DB, auth, vaultSecret(c.env), c.req.valid("json").ids, (u) => u.role !== "ADMIN");
+    const r = await collectLoginQrs(c.env.DB, auth, vaultSecret(c.env), c.req.valid("json").ids, (u) => qrIssuable(u.role));
     c.header("Cache-Control", "no-store");
     return c.json(r);
   })
@@ -415,9 +415,9 @@ export const adminRoutes = new Hono<AppEnv>()
       const { id } = c.req.valid("param");
       const { reason } = c.req.valid("json");
       const target = await getUserBasic(c.env.DB, id);
-      if (!target || target.role !== "RECEPTION") throw notFound("受付担当者が見つかりません");
+      if (!target || !qrIssuable(target.role)) throw notFound("対象の担当者が見つかりません");
       if (target.status !== "ACTIVE") throw badRequest("停止中の担当者にはQRを発行できません");
-      const qr = await buildReceptionQrIssue(c.env.DB, auth, id, reason ?? "再発行", vaultSecret(c.env));
+      const qr = await buildLoginQrIssue(c.env.DB, auth, id, target.role as LoginQrRole, reason ?? "再発行", vaultSecret(c.env));
       await c.env.DB.batch(qr.stmts);
       return c.json({ userId: id, token: qr.token } satisfies ReceptionQrIssued);
     },
@@ -427,7 +427,7 @@ export const adminRoutes = new Hono<AppEnv>()
     const auth = requireAuth(c);
     const { id } = c.req.valid("param");
     const target = await getUserBasic(c.env.DB, id);
-    if (!target || (target.role !== "RECEPTION" && target.role !== "CLERK")) throw notFound("対象の担当者が見つかりません");
+    if (!target || !qrIssuable(target.role)) throw notFound("対象の担当者が見つかりません");
     const qr = await readLoginQr(c.env.DB, vaultSecret(c.env), id);
     if (!qr) throw notFound("このQRは再表示できません(保存される前に発行されたQRです)。「QR再発行」で作り直してください", "QR_NOT_STORED");
     await c.env.DB.batch([auditStmt(c.env.DB, { actor: auth, action: "login_qr.view", targetType: "user", targetId: id })]);
@@ -444,7 +444,7 @@ export const adminRoutes = new Hono<AppEnv>()
       const { id } = c.req.valid("param");
       const { reason } = c.req.valid("json");
       const target = await getUserBasic(c.env.DB, id);
-      if (!target || target.role !== "RECEPTION") throw notFound("受付担当者が見つかりません");
+      if (!target || !qrIssuable(target.role)) throw notFound("対象の担当者が見つかりません");
       await c.env.DB.batch([
         c.env.DB.prepare(
           "UPDATE reception_login_qrs SET revoked_at = ?, revoked_by = ?, revoke_reason = ? WHERE user_id = ? AND revoked_at IS NULL",

@@ -74,7 +74,7 @@ export function LoginQrBulkPrint({ scope }: { scope: { kind: "ADMIN" } | { kind:
     try {
       if (scope.kind === "SHOP") {
         const r = await api<{ staff: UserDto[] }>(`/shops/${scope.shopId}/staff`);
-        setUsers(r.staff.filter((u) => u.role === "CLERK" && u.status === "ACTIVE"));
+        setUsers(r.staff.filter((u) => u.role !== "ADMIN" && u.role !== "CUSTOMER" && u.status === "ACTIVE" && !(u.role === "SHOP_MANAGER" && activeRole !== "ADMIN")));
         return;
       }
       const all: UserDto[] = [];

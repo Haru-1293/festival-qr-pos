@@ -35,7 +35,7 @@ export function PrintSheet({
   onClose,
   notice,
   extra,
-  cutLines = false,
+  cutLines = true,
 }: {
   kind: PrintKind;
   title: string;

@@ -93,9 +93,9 @@ async function loginWithQr(c: Context<AppEnv>, token: string) {
   const user = await db
     .prepare(
       `SELECT u.id, u.role FROM reception_login_qrs q JOIN users u ON u.id = q.user_id
-        WHERE q.token_hash = ? AND q.revoked_at IS NULL AND u.status = 'ACTIVE' AND u.role = ?`,
+        WHERE q.token_hash = ? AND q.revoked_at IS NULL AND u.status = 'ACTIVE' AND u.role <> 'CUSTOMER'`,
     )
-    .bind(await sha256Hex(token), role)
+    .bind(await sha256Hex(token))
     .first<{ id: string; role: Role }>();
   if (!user) throw unauthorized("ログインQRが無効、または失効しています", "INVALID_QR");
   const session = await buildSessionStmts(db, user, deviceLabelFrom(c));
@@ -103,7 +103,7 @@ async function loginWithQr(c: Context<AppEnv>, token: string) {
     ...session.stmts,
     auditStmt(db, {
       actor: { userId: user.id, role: user.role },
-      action: role === "CLERK" ? "auth.clerk_qr_login" : role === "RECEPTION" ? "auth.reception_login" : "auth.qr_login",
+      action: user.role === "CLERK" ? "auth.clerk_qr_login" : user.role === "RECEPTION" ? "auth.reception_login" : "auth.qr_login",
       targetType: "user",
       targetId: user.id,
     }),

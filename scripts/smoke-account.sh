@@ -274,6 +274,19 @@ req $MG POST /api/shops/$SA/staff/bulk-action "{\"ids\":[\"$SEL1\",\"$M2\"],\"ac
 expect "店員には付く" 1 "$(jget "['done']")"; expect "責任者は飛ばされる" 1 "$(jget "['skipped'].__len__()")"
 req $MG POST /api/shops/$SA/staff/bulk-action "{\"ids\":[\"$SEL1\"],\"action\":\"roleRemove\",\"role\":\"RECEPTION\"}"; check "一括で役割を外す" 200; expect "外れた" 1 "$(jget "['done']")"
 expect "受付の役割が外れた" "" "$(sqlv "SELECT extra_roles FROM users WHERE id='$SEL1'")"
+echo "== ログインQR: お客様以外のすべてのアカウント =="
+req $ADMIN POST /api/admin/users/shop-manager "{\"shopId\":\"$SA\",\"loginId\":\"mgr-qr\",\"password\":\"mgrpass123\",\"nickname\":\"QR責任者\"}"; MQ=$(jget "['id']")
+req $MG POST /api/shops/$SA/staff '{"loginId":"clerk-qr","password":"clerkpass1","nickname":"QR店員"}'; CQ=$(jget "['id']"); [ -n "$CQ" ] || CQ=$(jget "['user']['id']")
+req $ADMIN POST /api/admin/users/$MQ/reception-qr '{}'; check "全体管理者が店舗責任者のログインQRを発行" 200; QM=$(jget "['token']")
+QJ=$TMP/qrm.jar; req $QJ POST /api/auth/qr-login "{\"token\":\"$QM\"}"; check "店舗責任者がQRでログインできる" 200; expect "店舗責任者" SHOP_MANAGER "$(jget "['user']['role']")"
+req $ADMIN GET /api/admin/users/$MQ/login-qr; check "店舗責任者のQRを再表示" 200
+req $MG POST /api/shops/$SA/staff/$CQ/qr '{}'; check "店舗責任者が店員のQRを発行" 200; QC=$(jget "['token']")
+req $QJ POST /api/auth/logout '{}'
+req $QJ POST /api/auth/qr-login "{\"token\":\"$QC\"}"; check "店員がQRでログインできる" 200
+req $MG POST /api/shops/$SA/staff/$MQ/qr '{}'; check "同じレベルの店舗責任者のQRは扱えない(404)" 404
+req $ADMIN POST /api/shops/$SA/staff/$MQ/qr '{}'; check "全体管理者は店舗責任者のQRも発行できる" 200
+req $ADMIN POST /api/admin/users/$CQ/reception-qr/revoke '{"reason":"テスト"}'; check "店員のQRを失効" 200
+req $QJ POST /api/auth/qr-login "{\"token\":\"$QC\"}"; check "失効したQRではログインできない" 401
 req $ADMIN POST /api/admin/shops '{"name":"3B 唐揚げ","displayName":"3B 唐揚げ","code":"karaage-3b"}'; check "店舗コード(呼び出しボードのID)を指定して追加" 201; SB=$(jget "['shop']['id']")
 expect "指定したコードになった" "karaage-3b" "$(jget "['shop']['code']")"
 req $ADMIN POST /api/admin/shops '{"name":"重複","displayName":"重複","code":"karaage-3b"}'; check "同じコードは使えない(409)" 409

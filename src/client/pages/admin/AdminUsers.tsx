@@ -353,11 +353,13 @@ export function AdminUsers() {
                     <KeyRound className="!size-4" /> パスワード再設定
                   </Button>
                 )}
-                {u.role === "RECEPTION" && (
+                {u.role !== "CUSTOMER" && u.role !== "ADMIN" && (
                   <>
+                    {u.role === "RECEPTION" && (
                     <Button size="sm" variant="outline" onClick={() => setCredentials(u)} disabled={row.pending}>
                       <KeyRound className="!size-4" /> {u.loginId ? "ID・パスワード変更" : "ID・パスワード設定"}
                     </Button>
+                    )}
                     {u.loginQrIssuedAt && u.status === "ACTIVE" && (
                       <Button size="sm" variant="outline" onClick={() => showQr(u)} disabled={row.pending}>
                         <QrCode className="!size-4" /> QR表示・印刷
