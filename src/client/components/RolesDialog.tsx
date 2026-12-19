@@ -82,7 +82,7 @@ export function RolesEditor({ u, onChanged, onDone, shopId, self }: { u: UserDto
   // 選べる店舗+すでに付いている店舗(自分が所属しない店舗は外せない)
   const known = new Map<string, string>(grantable.map((s) => [s.id, s.name]));
   for (const r of SHOP_ROLES) for (const s of u.roleShops[r] ?? []) if (!known.has(s.id)) known.set(s.id, s.name);
-  const lockedFor = (r: string) => [...(u.role === r ? [u.shopId ?? ""] : []), ...(viewer === "ADMIN" ? [] : (shops[r] ?? []).filter((id) => !grantable.some((g) => g.id === id)))];
+  const lockedFor = (r: string) => [...(viewer === "ADMIN" ? [] : (shops[r] ?? []).filter((id) => !grantable.some((g) => g.id === id)))];
 
   const changes = () => {
     const list: { role: Role; enabled: boolean; shopIds?: string[] }[] = [];
@@ -93,9 +93,13 @@ export function RolesEditor({ u, onChanged, onDone, shopId, self }: { u: UserDto
       if (add.length) list.push({ role: r, enabled: true, shopIds: add });
       if (del.length) list.push({ role: r, enabled: false, shopIds: del });
     }
-    return list;
+    // 付ける→外す の順に反映する(本来の役割を外して別の役割に替えるとき、先に付けておく)
+    return [...list.filter((c) => c.enabled), ...list.filter((c) => !c.enabled)];
   };
   const diff = changes();
+  // 役割をなくすことはできない(お客様だけのアカウントを除く)
+  const staffLeft = SHOP_ROLES.some((r) => (shops[r] ?? []).length > 0) || (["ADMIN", "RECEPTION"] as Role[]).some((r) => flags.has(r));
+  const noRoleLeft = u.role !== "CUSTOMER" && !staffLeft;
   const save = () =>
     void act.run(async () => {
       if (!(await confirm(`${u.nickname}さんの役割を変更します(${diff.length}件)。`))) return;
@@ -105,7 +109,7 @@ export function RolesEditor({ u, onChanged, onDone, shopId, self }: { u: UserDto
       await onChanged();
       onDone?.();
     });
-  const roleHint = (r: Role) => (r === u.role ? "本来の役割" : r === "CUSTOMER" ? "ウォレットを使えます(残高があるうちは外せません)" : "");
+  const roleHint = (r: Role) => (r === u.role ? (r === "ADMIN" || r === "CUSTOMER" ? "本来の役割(外せません)" : "本来の役割(外して別の役割に替えられます)") : r === "CUSTOMER" ? "ウォレットを使えます(残高があるうちは外せません)" : "");
   return (
     <div className="flex flex-col gap-3">
       {!editable && (
@@ -120,7 +124,7 @@ export function RolesEditor({ u, onChanged, onDone, shopId, self }: { u: UserDto
           <div key={r} className="py-2.5">
             <p className="text-sm font-medium">
               {ROLE_LABELS[r]}
-              <span className="ml-2 text-xs font-normal text-muted-foreground">{r === u.role ? "本来の役割。店舗は複数選べます" : "付ける店舗を選びます(複数可)"}</span>
+              <span className="ml-2 text-xs font-normal text-muted-foreground">{r === u.role ? "本来の役割。店舗は複数選べます。外して別の役割に替えることもできます" : "付ける店舗を選びます(複数可)"}</span>
             </p>
             <div className="pt-2">
               <ShopChecks
@@ -140,14 +144,15 @@ export function RolesEditor({ u, onChanged, onDone, shopId, self }: { u: UserDto
             </span>
             <Switch
               checked={flags.has(r)}
-              disabled={act.pending || !editable || r === u.role || (r === "ADMIN" && viewer !== "ADMIN")}
+              disabled={act.pending || !editable || (r === u.role && (r === "ADMIN" || r === "CUSTOMER")) || (r === "ADMIN" && viewer !== "ADMIN")}
               onCheckedChange={(v) => setFlags((cur) => { const n = new Set(cur); if (v) n.add(r); else n.delete(r); return n; })}
             />
           </label>
         ))}
       </div>
+      {noRoleLeft && <p className="text-sm text-destructive">役割をなくすことはできません。別の役割を付けてから、本来の役割を外してください。</p>}
       <ErrorText message={act.error} />
-      <Button onClick={save} disabled={act.pending || !editable || diff.length === 0}>
+      <Button onClick={save} disabled={act.pending || !editable || diff.length === 0 || noRoleLeft}>
         {act.pending ? "保存中…" : diff.length ? `変更を保存(${diff.length}件)` : "変更はありません"}
       </Button>
     </div>

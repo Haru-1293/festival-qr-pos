@@ -262,8 +262,14 @@ req $ADMIN POST /api/admin/users/$SEL1/roles '{"role":"ADMIN","enabled":false}';
 req $CJ GET /api/admin/shops; check "外したら使えない(403)" 403
 req $ADMIN POST /api/admin/users/$SEL1/roles "{\"role\":\"SHOP_MANAGER\",\"enabled\":false}"; check "責任者の役割を外す" 200
 expect "追加の役割がなくなった" "" "$(sqlv "SELECT extra_roles FROM users WHERE id='$SEL1'")"
-req $MG POST /api/shops/$SA/staff/$SEL1/roles '{"role":"CLERK","enabled":false}'; check "本来の役割・店舗は外せない(変化なし)" 200
+req $MG POST /api/shops/$SA/staff/$SEL1/roles '{"role":"CLERK","enabled":false}'; check "役割が1つだけのとき、本来の役割は外せない(400)" 400
 expect "店員のまま" "CLERK" "$(sqlv "SELECT role FROM users WHERE id='$SEL1'")"
+req $MG POST /api/shops/$SA/staff/$SEL1/roles '{"role":"RECEPTION","enabled":true}'; check "受付の役割を付ける" 200
+req $ADMIN POST /api/admin/users/$SEL1/roles '{"role":"CLERK","enabled":false}'; check "別の役割があれば、本来の役割(店員)を外せる" 200
+expect "本来の役割が受付に替わり、店舗はなくなる" "RECEPTION/None/" "$(sqlv "SELECT role||'/'||COALESCE(shop_id,'None')||'/'||extra_roles FROM users WHERE id='$SEL1'")"
+req $ADMIN POST /api/admin/users/$SEL1/roles "{\"role\":\"CLERK\",\"enabled\":true,\"shopIds\":[\"$SA\"]}"; check "店員を付け直す" 200
+req $ADMIN POST /api/admin/users/$SEL1/roles '{"role":"RECEPTION","enabled":false}'; check "本来の役割(受付)を外す" 200
+expect "残った店員が本来の役割になり、店舗が入る" "CLERK/$SA/" "$(sqlv "SELECT role||'/'||COALESCE(shop_id,'None')||'/'||extra_roles FROM users WHERE id='$SEL1'")"
 req $MG POST /api/shops/$SA/staff/bulk-action "{\"ids\":[\"$SEL1\",\"$M2\"],\"action\":\"roleAdd\",\"role\":\"RECEPTION\"}"; check "一括で受付の役割を付ける" 200
 expect "店員には付く" 1 "$(jget "['done']")"; expect "責任者は飛ばされる" 1 "$(jget "['skipped'].__len__()")"
 req $MG POST /api/shops/$SA/staff/bulk-action "{\"ids\":[\"$SEL1\"],\"action\":\"roleRemove\",\"role\":\"RECEPTION\"}"; check "一括で役割を外す" 200; expect "外れた" 1 "$(jget "['done']")"
