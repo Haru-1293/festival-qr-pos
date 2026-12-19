@@ -12,7 +12,6 @@ import { CARD_SELECT, type CardRow, cardUsableSql } from "../lib/cards";
 import { activateCard, resolveActivationPin } from "../lib/cardActivate";
 import { vaultSecret } from "../lib/vault";
 import { checkExpiry, pinSchema } from "./cards";
-import { assertPinNotLocked, clearPinFailures, failPin } from "../lib/cardPin";
 import { sha256Hex, verifyPin } from "../lib/crypto";
 import { badRequest, conflict, forbidden, notFound } from "../lib/errors";
 import { newId } from "../lib/ids";
@@ -411,19 +410,17 @@ export const receptionRoutes = new Hono<AppEnv>()
       if (lookup.card_id) {
         if (!b.pin) throw badRequest("カードのPINを入力してください", "PIN_REQUIRED");
         const card = await db
-          .prepare("SELECT status, expires_at, pin_hash, pin_failures, pin_locked_until FROM cards WHERE id = ?")
+          .prepare("SELECT status, expires_at, pin_hash FROM cards WHERE id = ?")
           .bind(lookup.card_id)
-          .first<{ status: string; expires_at: number | null; pin_hash: string | null; pin_failures: number; pin_locked_until: number | null }>();
+          .first<{ status: string; expires_at: number | null; pin_hash: string | null }>();
         if (!card || card.status !== "ACTIVE") {
           throw forbidden("このカードは使えなくなりました", "CARD_INACTIVE");
         }
         if (!c.env.PIN_PEPPER) throw conflict("PIN_PEPPER が設定されていないため、カードを使えません", "PEPPER_MISSING");
-        const pinNow = Date.now();
-        assertPinNotLocked(card, pinNow);
         if (!(await verifyPin(b.pin, card.pin_hash, c.env.PIN_PEPPER))) {
-          await failPin(db, auth, lookup.card_id, card, pinNow, { action: "cash.payout_pin_failed", targetType: "wallet", targetId: lookup.wallet_id });
+          await db.batch([auditStmt(db, { actor: auth, action: "cash.payout_pin_failed", targetType: "wallet", targetId: lookup.wallet_id })]);
+          throw forbidden("PINが違います", "PIN_INVALID");
         }
-        await clearPinFailures(db, lookup.card_id, card);
         pinHash = card.pin_hash!;
       }
 

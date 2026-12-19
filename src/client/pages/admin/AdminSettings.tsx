@@ -21,6 +21,29 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
+/** 索引が画面に見えていないとき、右下に「索引へ戻る」ボタンを出す */
+function BackToIndex() {
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    const el = document.getElementById("settings-index");
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(([e]) => setShow(!e.isIntersecting));
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+  if (!show) return null;
+  return (
+    <Button
+      type="button"
+      size="sm"
+      className="fixed bottom-20 right-4 z-40 rounded-full shadow-lg md:bottom-6"
+      onClick={() => document.getElementById("settings-index")?.scrollIntoView({ behavior: "smooth", block: "start" })}
+    >
+      ↑ 索引へ戻る
+    </Button>
+  );
+}
+
 /** 設定の索引。グループごとに項目へジャンプでき、どこにあるか探しやすくする */
 function SettingsIndex({ groups }: { groups: { id: string; title: string; hint: string; items: { id: string; label: string }[] }[] }) {
   const go = (id: string) => (e: React.MouseEvent) => {
@@ -957,6 +980,7 @@ export function AdminSettings() {
   return (
     <div className="flex flex-col gap-6">
       <SettingsIndex groups={groups} />
+      <BackToIndex />
       {groups.map((g) => (
         <section key={g.id} id={g.id} className="flex scroll-mt-20 flex-col gap-4">
           <div className="flex items-baseline justify-between gap-2 border-b pb-1.5">
