@@ -175,6 +175,16 @@ req $CLERK POST /api/pos/$SA/pay/$S5/commit "{\"requestId\":\"$(rid)\",\"expecte
 req $CLERK POST /api/pos/$SA/pay/$S5/commit "{\"requestId\":\"$(rid)\",\"expectedTotal\":300,\"pin\":\"4321\"}"; check "新PINで決済" 200; O2=$(jget "['orderId']")
 expect "残高" 1100 "$(dbq "SELECT balance FROM wallets WHERE id=(SELECT wallet_id FROM cards WHERE id='$C1')")"
 
+echo "== PINの総当たり対策(サーバー側ロック) =="
+scan $CLERK "$T1" "$(items $YAKI 1)"; S6=$(jget "['sessionId']")
+for i in 1 2 3 4; do req $CLERK POST /api/pos/$SA/pay/$S6/commit "{\"requestId\":\"$(rid)\",\"expectedTotal\":300,\"pin\":\"0000\"}"; check "誤PIN${i}回目は403" 403; done
+req $CLERK POST /api/pos/$SA/pay/$S6/commit "{\"requestId\":\"$(rid)\",\"expectedTotal\":300,\"pin\":\"0000\"}"; check "5回目でロック(429)" 429; expect "コード" PIN_LOCKED "$(jget "['error']['code']")"
+req $CLERK POST /api/pos/$SA/pay/$S6/commit "{\"requestId\":\"$(rid)\",\"expectedTotal\":300,\"pin\":\"4321\"}"; check "ロック中は正しいPINでも拒否" 429
+expect "残高は変わらない" 1100 "$(dbq "SELECT balance FROM wallets WHERE id=(SELECT wallet_id FROM cards WHERE id='$C1')")"
+req $ADMIN POST /api/cards/$C1/reset-pin '{"pin":"4321"}'; check "PIN再設定でロック解除" 200
+expect "失敗回数が0に戻る" "0/None" "$(dbq "SELECT pin_failures||'/'||COALESCE(pin_locked_until,'None') FROM cards WHERE id='$C1'")"
+req $CLERK POST /api/pos/$SA/pay/$S6/cancel '{}'
+
 echo "== 払戻し(PIN) =="
 lookup $R1 "$T1"; L3=$(jget "['lookupId']")
 req $R1 POST /api/reception/payout "{\"lookupId\":\"$L3\",\"requestId\":\"$(rid)\",\"expectedBalance\":1100,\"pin\":\"4321\"}"; check "正しいPINで払戻し" 201; expect "払戻し後の残高" 0 "$(jget "['balanceAfter']")"

@@ -210,7 +210,7 @@ export const cardRoutes = new Hono<AppEnv>()
     const pinHash = await hashPin(pin, pepper(c.env));
     const now = Date.now();
     await db.batch([
-      db.prepare("UPDATE cards SET pin_hash = ? WHERE id = ? AND status IN ('ACTIVE','SUSPENDED')").bind(pinHash, id),
+      db.prepare("UPDATE cards SET pin_hash = ?, pin_failures = 0, pin_locked_until = NULL WHERE id = ? AND status IN ('ACTIVE','SUSPENDED')").bind(pinHash, id),
       auditStmt(db, { actor: auth, action: "card.reset_pin", targetType: "card", targetId: id, after: { displayNo: card.display_no } }),
     ]);
     void now;

@@ -15,6 +15,7 @@ import { assertNotLimited, clearFailures, loadLimitState, recordFailure } from "
 import { buildSessionStmts, clearSessionCookie, deviceLabelFrom, writeSessionCookie } from "../lib/session";
 import { capByGlobal } from "../lib/globalExpiry";
 import { currentLegalVersions } from "../lib/legal";
+import { assertAccountNotBlocked, clearAccountFailures, recordAccountFailure } from "../lib/accountLock";
 import { parseExtraRoles, roleShopsOf } from "../lib/userPermission";
 import { buildLoginQrIssue, isLoginQrRole, isUniqueViolation, readLoginQr, roleOfLoginQr } from "../lib/users";
 import { vaultSecret } from "../lib/vault";
@@ -177,14 +178,17 @@ export const authRoutes = new Hono<AppEnv>()
       // 顧客(と、存在しないID)のログインだけ、cookie ごとの試行回数を制限する(管理者が設定。0なら制限なし)
       const limited = !user || user.role === "CUSTOMER" ? await loadLimitState(c) : null;
       await assertNotLimited(db, limited);
+      if (user) await assertAccountNotBlocked(db, user.id);
       const ok = await verifyPassword(password, user?.password_hash ?? null);
       if (!user || !ok || user.status !== "ACTIVE") {
         await recordFailure(db, limited);
         await recordLoginFailure(c, loginId);
+        if (user) await recordAccountFailure(db, user.id);
         throw unauthorized("IDまたはパスワードが違います", "INVALID_CREDENTIALS");
       }
       await clearFailures(db, limited);
       await clearLoginFailures(c, loginId);
+      await clearAccountFailures(db, user.id);
       const session = await buildSessionStmts(db, user, deviceLabelFrom(c));
       await db.batch([
         ...session.stmts,

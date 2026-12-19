@@ -137,6 +137,11 @@ echo "== ログアウト =="
 req $ADMIN POST /api/auth/logout '{}'; check "ログアウト" 200
 req $ADMIN GET /api/auth/me; check "ログアウト後は401" 401
 
+echo "== アカウント単位のログイン失敗上限(最後に実施: 管理者がロックされる) =="
+for i in $(seq 1 30); do req $ANON POST /api/auth/login '{"loginId":"admin","password":"wrong-pass"}'; done
+req $ANON POST /api/auth/login '{"loginId":"admin","password":"adminpass1"}'; check "失敗が上限に達すると正しいパスワードでも拒否" 429; [ "$(jget "['error']['code']")" = ACCOUNT_LOCKED ] && echo "  ok   コード ACCOUNT_LOCKED" && pass=$((pass+1)) || { echo "  FAIL コード"; fail=$((fail+1)); }
+req $ANON POST /api/auth/login '{"loginId":"nobody","password":"wrong-pass"}'; check "他のアカウントには影響しない" 401
+
 echo
 echo "結果: pass=$pass fail=$fail"
 echo "$TMP" > /tmp/claude-0/smoke_tmp_path

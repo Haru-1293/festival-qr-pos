@@ -123,10 +123,14 @@ export function isAllowedEndpoint(env: Bindings, endpoint: string): boolean {
   }
   if (env.PUSH_ALLOW_INSECURE === "1") return u.protocol === "https:" || u.protocol === "http:";
   if (u.protocol !== "https:" || u.username || u.password) return false;
-  const h = u.hostname;
+  const h = u.hostname.toLowerCase();
   if (h === "localhost" || h.endsWith(".local") || h.endsWith(".internal") || /^[\d.]+$/.test(h) || h.includes(":")) return false;
-  return true;
+  // 任意のURLへサーバーから送らせない(SSRF対策)。ブラウザが発行する通知先(各ブラウザのプッシュサービス)だけ許す
+  return PUSH_HOSTS.some((s) => h === s || h.endsWith(`.${s}`));
 }
+
+/** Web Push の通知先として、主要ブラウザが発行するプッシュサービスのドメイン(Chrome/Edge/Brave/Opera=FCM、Firefox=Mozilla、Safari=Apple、旧Edge=Windows) */
+const PUSH_HOSTS = ["fcm.googleapis.com", "android.googleapis.com", "push.services.mozilla.com", "push.apple.com", "notify.windows.com"];
 
 /** 1端末へ送る。購読が失効(404/410)していたら表から消す。送れたら true */
 export async function sendPush(env: Bindings, vapid: Vapid, sub: PushSubscriptionRow, msg: PushMessage, origin: string): Promise<boolean> {
